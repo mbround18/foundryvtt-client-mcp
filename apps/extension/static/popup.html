@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Claude for Foundry VTT</title>
+    <style>
+      :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+      body { width: 280px; margin: 0; padding: 16px; }
+      h1 { font-size: 15px; margin: 0 0 8px; }
+      #status { margin: 0 0 16px; }
+      #status[data-state="connected"] { color: light-dark(#1b5e20, #81c784); font-weight: 600; }
+      #status[data-state="refused"] { color: light-dark(#b3261e, #f2b8b5); }
+      form { display: grid; gap: 12px; margin-bottom: 16px; }
+      label { display: grid; gap: 4px; }
+      label.inline { display: flex; align-items: center; gap: 8px; }
+      input:not([type="checkbox"]), button { font: inherit; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <h1>Claude for Foundry VTT</h1>
+    <p id="status" role="status"></p>
+    <form id="settings">
+      <label>Pairing token <input id="token" type="password" required autocomplete="off" /></label>
+      <label>Port <input id="port" type="number" min="1024" max="65535" required /></label>
+      <button type="submit">Save and connect</button>
+    </form>
+    <label class="inline"><input id="enabled" type="checkbox" /> Let Claude use my Foundry tab</label>
+    <script src="popup.js"></script>
+  </body>
+</html>

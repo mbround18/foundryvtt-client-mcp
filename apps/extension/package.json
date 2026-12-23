@@ -1,0 +1,15 @@
+{
+  "name": "@foundryvtt-client-mcp/extension",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "sign": "node build.mjs && pnpm dlx web-ext@10 sign --source-dir dist --channel unlisted"
+  },
+  "dependencies": {
+    "@foundryvtt-client-mcp/contract": "workspace:*",
+    "@foundryvtt-client-mcp/foundry": "workspace:*"
+  }
+}

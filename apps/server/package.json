@@ -1,0 +1,19 @@
+{
+  "name": "@foundryvtt-client-mcp/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "bin": {
+    "foundryvtt-client-mcp": "./dist/index.mjs"
+  },
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.mjs --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\""
+  },
+  "dependencies": {
+    "@foundryvtt-client-mcp/bridge": "workspace:*",
+    "@foundryvtt-client-mcp/contract": "workspace:*",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  }
+}

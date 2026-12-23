@@ -1,0 +1,14 @@
+{
+  "name": "@foundryvtt-client-mcp/contract",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./wire": "./src/wire.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

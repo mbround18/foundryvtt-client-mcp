@@ -1,0 +1,218 @@
+// @vitest-environment happy-dom
+import { beforeEach, expect, test, vi } from "vitest";
+import { tools, type ToolName } from "@foundryvtt-client-mcp/contract";
+import { runTool } from "./index.ts";
+
+const LEVELS: Record<string, number> = { NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 };
+const SECRET = '<p>Known</p><section class="secret" id="s">the duke did it</section>';
+
+function doc(documentName: string, id: string, level: number, source: any = {}, extra: any = {}) {
+  const d: any = {
+    documentName,
+    id,
+    uuid: `${documentName}.${id}`,
+    source: { name: id, ...source },
+    get name() { return d.source.name; },
+    get type() { return d.source.type; },
+    isOwner: level === 3,
+    testUserPermission: (_u: unknown, l: string) => level >= LEVELS[l]!,
+    toObject: () => structuredClone(d.source),
+    update: vi.fn(async (changes: any) => {
+      for (const [path, value] of Object.entries(changes)) {
+        const keys = path.split(".");
+        const last = keys.pop()!;
+        keys.reduce((at: any, k) => (at[k] ??= {}), d.source)[last] = value;
+      }
+    }),
+    delete: vi.fn(async () => d),
+    ...extra,
+  };
+  return d;
+}
+
+let env: any;
+let docs: any[];
+const call = (tool: ToolName, args: any = {}) => runTool(env, tool, tools[tool].input.parse(args));
+
+beforeEach(() => {
+  const sword = doc("Item", "sword", 2, { type: "weapon" }, { pack: "core.gear" });
+  const relic = doc("Item", "relic", 2, { type: "gear" }, { pack: "gm.secrets" });
+  const edge = doc("Item", "quick", 3, { type: "edge" });
+  const hero = doc("Actor", "hero", 3, { type: "character", system: { agility: 6, bio: SECRET }, items: [] }, {
+    collections: { items: [edge] },
+    createEmbeddedDocuments: vi.fn(async (_n: string, data: any[]) => data.map((x, i) => doc("Item", `new${i}`, 3, x))),
+    getRollData: () => ({ agility: 6 }),
+  });
+  const npc = doc("Actor", "npc", 2, { type: "npc", system: { bio: SECRET } });
+  const villain = doc("Actor", "villain", 0, { type: "npc" });
+  const scene = doc("Scene", "map", 2);
+  docs = [sword, relic, edge, hero, npc, villain, scene];
+
+  const packs = [
+    { collection: "core.gear", title: "Gear", documentName: "Item", visible: true, index: [], getIndex: async () => [sword] },
+    { collection: "gm.secrets", title: "Secrets", documentName: "Item", visible: false, index: [], getIndex: async () => [relic] },
+  ];
+  const user = { name: "Mo", id: "u1", isGM: false, character: hero };
+  const ChatMessage = { getSpeaker: vi.fn((s: any) => ({ alias: s.actor?.name ?? "Mo" })), create: vi.fn(async (d: any) => d) };
+  env = {
+    game: {
+      ready: true,
+      paused: false,
+      user,
+      users: [user, { name: "GM", id: "gm" }],
+      collections: new Map([["Actor", [hero, npc, villain]]]),
+      packs: Object.assign(packs, { get: (id: string) => packs.find((p) => p.collection === id) }),
+      items: { fromCompendium: (i: any) => ({ ...i.toObject(), copied: true }) },
+      model: { Item: { base: {}, edge: { rank: 0 } } },
+      messages: { contents: [] },
+    },
+    foundry: { utils: { fromUuid: async (u: string) => docs.find((d) => d.uuid === u) ?? null }, dice: {} },
+    CONFIG: {
+      ChatMessage: { documentClass: ChatMessage },
+      JournalEntry: { documentClass: { canUserCreate: () => false } },
+      Item: { dataModels: {} },
+    },
+    CONST: {
+      JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 },
+      CHAT_MESSAGE_STYLES: { OTHER: 0, OOC: 1, IC: 2, EMOTE: 3 },
+      TOKEN_DISPLAY_MODES: { NONE: 0, HOVER: 30, ALWAYS: 50 },
+    },
+    canvas: { ready: true },
+  };
+});
+
+test("search leaves out documents the user cannot see", async () => {
+  const { results } = await call("search_documents", { documentName: "Actor" }) as any;
+  expect(results.map((r: any) => r.name)).toEqual(["hero", "npc"]);
+});
+
+test("hidden documents, scenes and hidden packs read as missing", async () => {
+  for (const uuid of ["Actor.villain", "Actor.missing", "Scene.map", "Item.relic"]) {
+    await expect(call("get_document", { uuid })).rejects.toThrow("does not exist, or this user cannot see it");
+  }
+});
+
+test("secret blocks are stripped unless the user owns the document", async () => {
+  expect(await call("get_document", { uuid: "Actor.npc", paths: ["system.bio"] })).toMatchObject({
+    data: { "system.bio": "<p>Known</p>" },
+  });
+  expect(await call("get_document", { uuid: "Actor.hero" })).toMatchObject({ data: { system: { bio: SECRET } } });
+});
+
+test("embedded documents are summarised unless expanded", async () => {
+  expect(await call("get_document", { uuid: "Actor.hero", paths: ["items"] })).toMatchObject({
+    data: { items: [{ uuid: "Item.quick", name: "quick", type: "edge" }] },
+  });
+  expect(await call("get_document", { uuid: "Actor.hero", expand: ["items"] })).toMatchObject({
+    data: { items: [{ name: "quick" }] },
+  });
+});
+
+test("an update reports what it replaced, and before undoes it", async () => {
+  const first = (await call("update_document", { uuid: "Actor.hero", changes: { "system.agility": 8 } })) as any;
+  expect(first).toMatchObject({ changed: true, before: { "system.agility": 6 }, after: { "system.agility": 8 } });
+  await call("update_document", { uuid: "Actor.hero", changes: first.before });
+  expect(docs.find((d) => d.id === "hero").source.system.agility).toBe(6);
+});
+
+test("changing someone else's document is refused", async () => {
+  await expect(call("update_document", { uuid: "Actor.npc", changes: { name: "x" } })).rejects.toThrow("does not own");
+  await expect(call("delete_document", { uuid: "Actor.npc" })).rejects.toThrow("does not own");
+  expect(docs.find((d) => d.id === "npc").update).not.toHaveBeenCalled();
+});
+
+test("compendium search skips hidden packs", async () => {
+  expect(await call("search_compendiums")).toMatchObject({ total: 1, results: [{ name: "sword", pack: "Gear" }] });
+});
+
+test("compendium items are copied onto the actor, all or nothing", async () => {
+  expect(await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword"] })).toMatchObject({
+    added: [{ name: "sword" }],
+  });
+  const hero = docs.find((d) => d.id === "hero");
+  hero.createEmbeddedDocuments.mockClear();
+  await expect(
+    call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword", "Actor.npc"] }),
+  ).rejects.toThrow("Nothing was added");
+  expect(hero.createEmbeddedDocuments).not.toHaveBeenCalled();
+});
+
+test("describe_type lists subtypes, then defaults", async () => {
+  expect(await call("describe_type", { documentName: "Item" })).toEqual({ types: ["edge"] });
+  expect(await call("describe_type", { documentName: "Item", type: "edge" })).toMatchObject({ defaults: { rank: 0 } });
+});
+
+test("a whisper to an unknown user is not sent publicly", async () => {
+  const { create } = env.CONFIG.ChatMessage.documentClass;
+  await expect(call("send_chat", { content: "psst", whisperTo: ["Nobody"] })).rejects.toThrow("Nothing was sent");
+  expect(create).not.toHaveBeenCalled();
+  await call("send_chat", { content: "psst", whisperTo: ["gm"] });
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ whisper: ["gm"], style: 1 }));
+});
+
+test("a blind roll does not reveal its total", async () => {
+  const toMessage = vi.fn();
+  env.foundry.dice.Roll = class {
+    total = 17;
+    result = "17";
+    constructor(public formula: string) {}
+    async evaluate() {}
+    toMessage = toMessage;
+  };
+  expect(JSON.stringify(await call("roll_dice", { formula: "1d20", visibility: "blind" }))).not.toContain("17");
+  expect(toMessage).toHaveBeenCalledWith(expect.anything(), { messageMode: "blind" });
+  expect(await call("roll_dice", { formula: "1d20" })).toMatchObject({ total: 17 });
+});
+
+test("private rolls in chat stay private", async () => {
+  const message = { visible: true, timestamp: 0, author: { name: "GM" }, whisper: [], content: "42", rolls: [{ total: 42 }] };
+  env.game.messages.contents = [{ ...message, isContentVisible: false }, { ...message, visible: false }];
+  const chat = await call("recent_chat");
+  expect(chat).toHaveLength(1);
+  expect(JSON.stringify(chat)).not.toContain("42");
+});
+
+test("journals: creation needs permission, and overwriting returns the old text", async () => {
+  await expect(call("write_journal", { name: "Lore", pages: [{ name: "a", content: "b" }] })).rejects.toThrow("may not create journals");
+  const old = doc("JournalEntryPage", "Origins", 3, { type: "text" }, { text: { content: "old" } });
+  const journal = doc("JournalEntry", "lore", 3, {}, {
+    pages: [old],
+    updateEmbeddedDocuments: vi.fn(),
+    createEmbeddedDocuments: vi.fn(),
+  });
+  docs.push(journal);
+  const pages = [{ name: "Origins", content: "new" }, { name: "Allies", content: "few" }];
+  expect(await call("write_journal", { journalUuid: journal.uuid, pages })).toMatchObject({ overwritten: [{ content: "old" }] });
+  expect(journal.updateEmbeddedDocuments).toHaveBeenCalledWith("JournalEntryPage", [
+    { _id: "Origins", text: { content: "new", format: 1 } },
+  ]);
+  expect(journal.createEmbeddedDocuments.mock.calls[0][1]).toHaveLength(1);
+});
+
+test("tokens: unseen ones are left out, walls and pause stop movement", async () => {
+  const token = (id: string, level: number, isVisible: boolean, extra = {}) =>
+    doc("Token", id, level, {}, { x: 100, y: 200, object: { isVisible, center: { x: 150, y: 250 }, checkCollision: vi.fn(() => false) }, parent: null, displayName: 0, ...extra });
+  const mine = token("mine", 3, true, { move: vi.fn(async () => true) });
+  const scene = { tokens: [mine, token("orc", 0, true), token("lurker", 0, false)] };
+  mine.parent = scene;
+  docs.push(...scene.tokens);
+  env.canvas = { ready: true, scene, grid: { sizeX: 100, sizeY: 100, getOffset: ({ x, y }: any) => ({ i: y / 100, j: x / 100 }) } };
+
+  expect(await call("list_tokens")).toEqual([
+    { uuid: "Token.mine", name: "mine", owned: true, column: 1, row: 2 },
+    { uuid: "Token.orc", name: "(name hidden)", owned: false, column: 1, row: 2 },
+  ]);
+  await call("move_token", { tokenUuid: "Token.mine", right: 2 });
+  expect(mine.move).toHaveBeenCalledWith({ x: 300, y: 200 });
+
+  mine.object.checkCollision.mockReturnValue(true);
+  await expect(call("move_token", { tokenUuid: "Token.mine", right: 1 })).rejects.toThrow("wall");
+  env.game.paused = true;
+  await expect(call("move_token", { tokenUuid: "Token.mine", right: 1 })).rejects.toThrow("paused");
+  expect(mine.move).toHaveBeenCalledTimes(1);
+});
+
+test("nothing runs before the game is ready", async () => {
+  env.game.ready = false;
+  await expect(call("foundry_status")).rejects.toThrow("still loading");
+});

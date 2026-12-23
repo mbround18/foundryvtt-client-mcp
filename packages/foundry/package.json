@@ -1,0 +1,11 @@
+{
+  "name": "@foundryvtt-client-mcp/foundry",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@foundryvtt-client-mcp/contract": "workspace:*"
+  }
+}

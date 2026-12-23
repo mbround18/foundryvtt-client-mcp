@@ -1,0 +1,24 @@
+{
+  "name": "foundryvtt-client-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Play and build in Foundry VTT through Claude, from your own logged-in browser tab",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "pnpm build && node --test apps/extension/e2e/extension.e2e.mjs"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.1",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "selenium-webdriver": "^4.55.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
