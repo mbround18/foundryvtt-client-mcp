@@ -9,7 +9,9 @@ pnpm build
 
 ## 2. Add the server to Claude Code
 
-From the repository folder:
+Sessions started in this repository pick it up from `.mcp.json`; approve the `foundry` server when Claude asks.
+
+To use it from any folder instead, run this in the repository:
 
 ```bash
 claude mcp add --scope user foundry -- node "$PWD/apps/server/dist/index.mjs"
