@@ -1,4 +1,4 @@
-// Runs in the page's own world, the only place Foundry's `game` object is reachable. Knows nothing of the token.
+// Runs in the page's own world, the only place Foundry's `game` object is reachable.
 import { runTool, type FoundryEnv } from "@foundryvtt-client-mcp/foundry";
 import { listen, post, type ToPage } from "./messages.ts";
 

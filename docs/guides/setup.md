@@ -25,11 +25,10 @@ To keep it installed, sign it for your own use with free API keys from
 but does not list it publicly. Set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, then run
 `pnpm --filter @foundryvtt-client-mcp/extension run sign` and open the resulting `.xpi` in Firefox.
 
-## 4. Pair
+## 4. Connect
 
-1. Print your token: `node apps/server/dist/index.mjs token`
-2. Open your game, click the extension's icon, paste the token and choose **Save and connect**.
-3. Start a new Claude session. The popup says **Connected** once Claude is running.
+Open your game (reload the tab if it was already open), then start a new Claude session. The extension connects by
+itself; click its icon and the popup says **Connected**.
 
 Then try: *"Check my Foundry status and show me my character."*
 
@@ -51,7 +50,7 @@ Edit `apps/extension/sites.json`, for example `["https://vtt.example.com/game"]`
 | Popup says | Do this |
 | --- | --- |
 | Waiting for Claude | Start a Claude session with the server added |
-| Refused by the server | Paste the token again; if versions differ, rebuild and reload the extension |
+| Refused by the server | Rebuild and reload the extension, or choose **Save and connect** if another browser took over |
 | Open your Foundry game in a tab | Join the game; reload the tab if it was open before you loaded the extension |
 
 Only one Claude session can use the game at a time. A second one says the port is in use until the first closes.

@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   CloseCode,
   PROTOCOL_VERSION,
@@ -8,12 +8,9 @@ import {
 } from "@foundryvtt-client-mcp/contract";
 import { WebSocketServer, type WebSocket } from "ws";
 
-export type BridgeOptions = { port: number; token: string; timeoutMs?: number };
+export type BridgeOptions = { port: number; timeoutMs?: number };
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
-
-const digest = (s: string) => createHash("sha256").update(s).digest();
-const sameToken = (a: unknown, b: string) => typeof a === "string" && timingSafeEqual(digest(a), digest(b));
 
 /** Loopback WebSocket the browser extension dials into; `call` runs one tool in the Foundry tab. */
 export class Bridge {
@@ -45,7 +42,7 @@ export class Bridge {
         host: "127.0.0.1",
         port: this.#options.port,
         maxPayload: 32 * 1024 * 1024,
-        // Browsers set Origin themselves, so this keeps ordinary websites from even reaching the token check.
+        // Browsers set Origin themselves, so this keeps websites out. Local programs are trusted.
         verifyClient: ({ origin }: { origin: string }) => origin?.startsWith("moz-extension://") ?? false,
       });
       server.once("listening", () => {
@@ -66,10 +63,10 @@ export class Bridge {
   }
 
   #accept(socket: WebSocket) {
-    const unauthenticated = setTimeout(() => socket.terminate(), 5_000);
+    const silent = setTimeout(() => socket.terminate(), 5_000);
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
-      clearTimeout(unauthenticated);
+      clearTimeout(silent);
       if (socket !== this.#browser) return;
       this.#browser = undefined;
       this.#failPending("The Foundry tab disconnected before answering. If this was a change, check whether it was applied.");
@@ -85,13 +82,11 @@ export class Bridge {
         if (message?.type === "response") this.#settle(message);
         return;
       }
-      if (message?.type !== "hello" || !sameToken(message.token, this.#options.token)) {
-        return socket.close(CloseCode.badToken, "Pairing token does not match");
-      }
+      if (message?.type !== "hello") return socket.terminate();
       if (message.protocol !== PROTOCOL_VERSION) {
         return socket.close(CloseCode.badProtocol, "Extension and server versions differ; rebuild both");
       }
-      clearTimeout(unauthenticated);
+      clearTimeout(silent);
       const previous = this.#browser;
       this.#browser = socket;
       if (previous) {

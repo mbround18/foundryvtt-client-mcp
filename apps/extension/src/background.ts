@@ -1,4 +1,4 @@
-// Owns the pairing token and the WebSocket to the local MCP server, and routes requests to the Foundry tab in use.
+// Owns the WebSocket to the local MCP server, and routes requests to the Foundry tab in use.
 import {
   CloseCode,
   DEFAULT_PORT,
@@ -17,7 +17,7 @@ const inFlight = new Map<string, Port>();
 let activeTab: number | undefined;
 let socket: WebSocket | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
-let settings = { token: "", enabled: true, port: DEFAULT_PORT };
+let settings = { enabled: true, port: DEFAULT_PORT };
 let status: Status = { state: "no-tab" };
 
 function setStatus(next: Status) {
@@ -37,7 +37,6 @@ function reconnect() {
   socket = undefined;
   old?.close();
   if (!settings.enabled) return setStatus({ state: "off" });
-  if (!settings.token) return setStatus({ state: "no-token" });
   if (!tabs.size) return setStatus({ state: "no-tab" });
 
   setStatus({ state: "connecting" });
@@ -45,7 +44,7 @@ function reconnect() {
   socket = ws;
   ws.onopen = () => {
     const page = tabs.get(activeTab ?? -1)?.sender?.url ?? "";
-    send({ type: "hello", protocol: PROTOCOL_VERSION, token: settings.token, page });
+    send({ type: "hello", protocol: PROTOCOL_VERSION, page });
   };
   ws.onmessage = ({ data }) => {
     if (ws !== socket) return;
@@ -103,7 +102,7 @@ browser.runtime.onMessage.addListener((message: { type: "status" | "reconnect" }
 });
 
 async function loadSettings() {
-  settings = { ...settings, ...(await browser.storage.local.get(["token", "enabled", "port"])) };
+  settings = { ...settings, ...(await browser.storage.local.get(["enabled", "port"])) };
   reconnect();
 }
 browser.storage.onChanged.addListener(loadSettings);

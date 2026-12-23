@@ -26,7 +26,7 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
   var CONST = {}, foundry = {}, canvas = {};
 </script>`;
 
-let tmp, site, driver, mcp, base, env;
+let tmp, site, driver, mcp, base;
 let nextId = 1;
 const waiting = new Map();
 
@@ -49,7 +49,7 @@ before(async () => {
   await new Promise((resolve) => site.listen(0, "localhost", resolve));
   base = `http://localhost:${site.address().port}`;
 
-  env = { ...process.env, XDG_CONFIG_HOME: tmp, FOUNDRY_MCP_PORT: PORT };
+  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT };
   mcp = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
   createInterface({ input: mcp.stdout }).on("line", (line) => {
     const message = JSON.parse(line);
@@ -101,23 +101,15 @@ test("lists the tools", async () => {
   assert.equal(result.tools.find((t) => t.name === "delete_document").annotations.destructiveHint, true);
 });
 
-test("pairs, reaches the page's game object, and follows the tab away and back", async () => {
+test("connects, reaches the page's game object, and follows the tab away and back", async () => {
   assert.match((await status()).content[0].text, /No Foundry tab is connected/);
 
   await driver.get(`${base}/game?x=1`);
   const gameTab = await driver.getWindowHandle();
   await openPopupInTab(gameTab);
-  await popupShows("no-token");
-
+  await popupShows("connecting");
   await driver.findElement(By.id("port")).clear();
   await driver.findElement(By.id("port")).sendKeys(PORT);
-  await driver.findElement(By.id("token")).sendKeys("wrong");
-  await driver.findElement(By.css("button")).click();
-  await popupShows("refused");
-
-  const token = execFileSync("node", [serverPath, "token"], { env, encoding: "utf8" }).trim();
-  await driver.findElement(By.id("token")).clear();
-  await driver.findElement(By.id("token")).sendKeys(token);
   await driver.findElement(By.css("button")).click();
   await popupShows("connected");
 

@@ -5,7 +5,7 @@ import { Bridge } from "./index.ts";
 
 const bridges: Bridge[] = [];
 async function bridge(options = {}) {
-  const b = new Bridge({ port: 0, token: "secret", ...options });
+  const b = new Bridge({ port: 0, ...options });
   bridges.push(b);
   await b.start();
   return b;
@@ -15,8 +15,8 @@ afterEach(async () => {
 });
 
 const dial = (b: Bridge, origin = "moz-extension://abc") => new WebSocket(`ws://127.0.0.1:${b.port}`, { origin });
-const hello = (token = "secret", protocol = PROTOCOL_VERSION) =>
-  JSON.stringify({ type: "hello", token, protocol, page: "x" });
+const hello = (protocol = PROTOCOL_VERSION) =>
+  JSON.stringify({ type: "hello", protocol, page: "x" });
 
 async function pair(b: Bridge, onRequest: (m: any, ws: WebSocket) => void = () => {}) {
   const ws = dial(b);
@@ -51,13 +51,10 @@ test("refuses web page origins", async () => {
   await expect(b.call("foundry_status", {})).rejects.toThrow("No Foundry tab");
 });
 
-test("refuses a wrong token and a stale protocol", async () => {
+test("refuses a stale protocol", async () => {
   const b = await bridge();
-  const wrong = dial(b);
-  wrong.on("open", () => wrong.send(hello("guess")));
-  expect(await closed(wrong)).toBe(CloseCode.badToken);
   const stale = dial(b);
-  stale.on("open", () => stale.send(hello("secret", 0)));
+  stale.on("open", () => stale.send(hello(0)));
   expect(await closed(stale)).toBe(CloseCode.badProtocol);
 });
 
@@ -82,7 +79,7 @@ test("a newer browser replaces the older one", async () => {
 
 test("takes the port over once the other session ends", async () => {
   const first = await bridge();
-  const second = new Bridge({ port: first.port, token: "secret" });
+  const second = new Bridge({ port: first.port });
   bridges.push(second);
   await expect(second.start()).rejects.toThrow("already in use");
   await first.stop();

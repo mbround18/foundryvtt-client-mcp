@@ -17,4 +17,4 @@ export function listen<E extends ToPage | FromPage>(kind: E["kind"], handle: (me
   });
 }
 
-export type Status = { state: "off" | "no-token" | "no-tab" | "connecting" | "connected" | "refused"; detail?: string };
+export type Status = { state: "off" | "no-tab" | "connecting" | "connected" | "refused"; detail?: string };
