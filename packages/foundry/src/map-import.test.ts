@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { listFeatures } from "./map-import.ts";
+import { listFeatures } from "./features.ts";
 import { runTool } from "./run.ts";
 import type { History } from "./undo.ts";
 

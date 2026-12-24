@@ -11,6 +11,25 @@ const rollOptions = {
   include: z.array(z.string()).default([]).describe("Labels from an earlier roll's notApplied list that do apply this time"),
   visibility,
 };
+const d20Options = {
+  rollTwice: z
+    .enum(["better", "worse"])
+    .optional()
+    .describe("Roll twice and keep the better or worse: advantage and disadvantage in D&D, fortune and misfortune in Pathfinder"),
+  modifiers: z
+    .array(z.object({ label: z.string(), value: z.union([z.number(), z.string()]) }))
+    .default([])
+    .describe('Situational extras, e.g. {"label": "Cover", "value": -2}. What the sheet has is already counted. D&D also takes dice, e.g. "1d4" for Bless'),
+  visibility,
+};
+const attackBy = {
+  actorUuid: uuid.describe("Who attacks; for a creature's token, its actorUuid from list_tokens"),
+  attack: z.string().describe("Name or id of the weapon, strike, spell or feature on their sheet"),
+  usage: z
+    .string()
+    .optional()
+    .describe('Way to use it, if it has several: "thrown", "twoHanded", "offhand" or an activity\'s name in D&D; "melee", "ranged" or "thrown" in Pathfinder'),
+};
 const data = z.record(z.string(), z.unknown());
 
 const read = { readOnlyHint: true, openWorldHint: false };
@@ -18,7 +37,7 @@ const add = { readOnlyHint: false, destructiveHint: false, openWorldHint: false 
 const overwrite = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
 /** Things only some games can do. A tool that names one is offered only while the connected game reports it. */
-export type Feature = "map-import";
+export type Feature = "map-import" | "d20-rules";
 
 export type ToolSpec = {
   description: string;
@@ -209,6 +228,49 @@ export const tools = {
       "Savage Worlds only: spend one of the character's bennies, announced in chat. Only when the user asks. To reroll with a benny the user clicks the reroll button on the chat card, which spends it.",
     input: z.object({ actorUuid: uuid }),
     annotations: overwrite,
+  },
+  roll_check: {
+    description:
+      "D&D 5e and Pathfinder 2e only: roll a skill, ability, tool, perception or saving throw from the sheet into chat, visible to the table. A death save updates the sheet in D&D; in Pathfinder it is the recovery check. D&D does not count conditions such as poisoned or restrained by itself, so set rollTwice when one applies. Never reroll without the user asking.",
+    input: z.object({
+      actorUuid: uuid,
+      kind: z.enum(["check", "save", "death_save"]).default("check"),
+      check: z.string().optional().describe('e.g. "Stealth", "dex", "Warfare Lore", or "Fortitude" for a save. Not needed for a death save'),
+      dc: z.number().int().optional().describe("Number to reach, if known, to learn the outcome"),
+      ...d20Options,
+    }),
+    annotations: add,
+    feature: "d20-rules",
+  },
+  roll_attack: {
+    description:
+      "D&D 5e and Pathfinder 2e only: make an attack roll from the sheet into chat, visible to the table, against the marked target (see target_tokens). Uses up ammunition, but not spell slots. D&D does not count range, cover or conditions such as prone by itself, so set rollTwice or a modifier when one applies. Never reroll without the user asking.",
+    input: z.object({
+      ...attackBy,
+      attackNumber: z.number().int().min(1).max(3).default(1).describe("Pathfinder: which attack this turn, for the multiple attack penalty"),
+      ...d20Options,
+    }),
+    annotations: add,
+    feature: "d20-rules",
+  },
+  roll_attack_damage: {
+    description:
+      "D&D 5e and Pathfinder 2e only: roll the damage or healing of a weapon, spell or feature into chat, visible to the table, at its normal level. Set critical after a critical hit. Follow with apply_rolled_damage if the user owns the target.",
+    input: z.object({ ...attackBy, critical: z.boolean().default(false), visibility }),
+    annotations: add,
+    feature: "d20-rules",
+  },
+  apply_rolled_damage: {
+    description:
+      "D&D 5e and Pathfinder 2e only: apply a damage or healing roll to a token. The game counts resistances, weaknesses, immunities and temporary hit points. Call once per target, only for actors the user owns.",
+    input: z.object({
+      targetUuid: uuid.describe("The token hit, or its actor"),
+      messageUuid: uuid.describe("messageUuid from roll_attack_damage, or the uuid of a damage roll in recent_chat"),
+      portion: z.enum(["half", "full", "double"]).default("full").describe('"half" for a successful save against half damage'),
+      healing: z.boolean().optional().describe("Only for Pathfinder rolls that can either harm or heal"),
+    }),
+    annotations: overwrite,
+    feature: "d20-rules",
   },
   set_status: {
     description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has. \"dead\" takes someone out of a fight in most systems.",

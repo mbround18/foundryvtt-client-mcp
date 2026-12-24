@@ -17,8 +17,8 @@ you allow, and your GM installs nothing.
 
 > *"Put Mara and Aldous on the left, Captain Voss and two thugs on the right, and start combat. Mara shoots the captain."*
 
-As the GM, have Claude make a map, place the tokens, deal initiative and run the turns. In Savage Worlds, attacks and damage
-roll from the character sheet with its own modifiers, use up ammunition, and leave wounds on whoever was hit.
+As the GM, have Claude make a map, place the tokens, deal initiative and run the turns. In Savage Worlds, D&D 5e and
+Pathfinder 2e, attacks and damage roll from the character sheet with its own modifiers and are taken off whoever was hit.
 
 ### Builds your character
 
@@ -68,13 +68,15 @@ The [setup guide](docs/guides/setup.md) has more detail and troubleshooting.
 
 ## Does it work with my game?
 
-| | Any game system | Savage Worlds (SWADE) |
-| --- | :---: | :---: |
-| Characters, journals, compendiums, settings, undo | ✓ | ✓ |
-| Chat, dice formulas, tokens, maps, combat turns | ✓ | ✓ |
-| Skill, attack and damage rolls from the sheet | | ✓ |
-| Wounds, Shaken and soak rolls from damage | | ✓ |
-| Bennies and weapon reloads | | ✓ |
+| | Any game system | D&D 5e, Pathfinder 2e | Savage Worlds (SWADE) |
+| --- | :---: | :---: | :---: |
+| Characters, journals, compendiums, settings, undo | ✓ | ✓ | ✓ |
+| Chat, dice formulas, tokens, maps, combat turns | ✓ | ✓ | ✓ |
+| Skill, attack and damage rolls from the sheet | | ✓ | ✓ |
+| Saving throws, death saves and recovery checks | | ✓ | |
+| Damage applied with resistances, and healing | | ✓ | |
+| Wounds, Shaken and soak rolls from damage | | | ✓ |
+| Bennies and weapon reloads | | | ✓ |
 
 ## What it can and can't touch
 

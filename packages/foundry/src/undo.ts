@@ -49,9 +49,35 @@ export function recorder(env: FoundryEnv, history: History) {
       push({ what, parts: [], impossible });
     },
 
-    updated(doc: any, before: any): Part | null {
+    /**
+     * For when the game system changes an actor its own way, conditions and gear included. Call before; the
+     * function it returns lists what changed.
+     */
+    watch(actor: any): () => (Part | null)[] {
+      const look = () => {
+        const { items = [], effects = [], ...own } = actor.toObject();
+        const byId = (sources: any[]) => new Map(sources.map((s) => [s._id, s]));
+        return { own, items: byId(items), effects: byId(effects) };
+      };
+      const before = look();
+      return () => {
+        const now = look();
+        const parts = [this.updated(actor, before.own, now.own)];
+        for (const [collection, documentName] of [["items", "Item"], ["effects", "ActiveEffect"]] as const) {
+          const [had, has] = [before[collection], now[collection]];
+          const gone = [...had.values()].filter((s) => !has.has(s._id));
+          if (gone.length) parts.push(this.deleted(documentName, actor, gone));
+          for (const id of has.keys()) {
+            const doc = actor[collection].get(id);
+            parts.push(had.has(id) ? this.updated(doc, had.get(id)) : this.created(doc));
+          }
+        }
+        return parts;
+      };
+    },
+
+    updated(doc: any, before: any, after = doc.toObject()): Part | null {
       const { uuid, name } = doc;
-      const after = doc.toObject();
       const changes = reverseChanges(before, after);
       if (!Object.keys(changes).length) return null;
       const touched = Object.keys(changes).map((path) => path.replace("-=", ""));

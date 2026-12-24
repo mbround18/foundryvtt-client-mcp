@@ -1,0 +1,94 @@
+import { expect, test, type Run } from "./game.ts";
+
+/** Copies entries from the system's own compendiums. */
+async function add(run: Run, actorUuid: string, ...names: string[]) {
+  for (const query of names) {
+    const { results } = await run("search_compendiums", { query, documentName: "Item" });
+    const found = results.find((r: any) => r.name === query);
+    if (!found) throw new Error(`${query}: ${JSON.stringify(results)}`);
+    await run("add_from_compendium", { actorUuid, sourceUuids: [found.uuid] });
+  }
+}
+
+const hitPoints = async (run: Run, uuid: string) =>
+  (await run("get_document", { uuid, paths: ["system.attributes.hp.value"] })).data["system.attributes.hp.value"];
+
+test("a fight with the sheet's own attacks, damage and saves", async ({ page, run }) => {
+  const hero = await run("create_document", {
+    documentName: "Actor",
+    data: {
+      name: "Hero", type: "character",
+      system: {
+        abilities: { str: { value: 16 }, dex: { value: 14, proficient: 1 }, wis: { value: 14 } },
+        attributes: { hp: { value: 20, max: 20 }, spellcasting: "wis" },
+        skills: { ste: { value: 1 } },
+      },
+    },
+  });
+  await add(run, hero.uuid, "Longsword", "Longbow", "Arrows", "Fireball", "Cure Wounds");
+  await run("create_scene", { name: "Arena" });
+  const { results } = await run("search_compendiums", { query: "Bandit", documentName: "Actor" });
+  const bandit = results.find((r: any) => r.name === "Bandit");
+  const { placed } = await run("place_tokens", { tokens: [{ actorUuid: hero.uuid, column: 4, row: 4 }, { actorUuid: bandit.uuid, column: 5, row: 4 }] });
+  const [heroToken, banditToken] = placed.map((t: any) => t.uuid);
+  const banditActor = (await run("list_tokens")).find((t: any) => t.uuid === banditToken).actorUuid;
+  await run("update_document", { uuid: banditActor, changes: { "system.attributes.hp.max": 200, "system.attributes.hp.value": 100 } });
+  await run("target_tokens", { tokenUuids: [banditToken] });
+
+  // Strength 16 and proficiency make +5, and the modifier must land on the right side of the sum.
+  const swing = await run("roll_attack", { actorUuid: hero.uuid, attack: "longsword", modifiers: [{ label: "Cover [half]", value: -2 }] });
+  expect(swing).toMatchObject({ rolled: "Longsword attack", target: "Bandit", armorClass: 12, outcome: expect.stringMatching(/hit|miss/) });
+  const die = await page.evaluate("game.messages.contents.at(-1).rolls[0].dice[0].total") as number;
+  expect(swing.total - die).toBeGreaterThanOrEqual(1);
+  expect(swing.total - die).toBeLessThanOrEqual(3);
+  await run("roll_attack", { actorUuid: hero.uuid, attack: "Longsword", usage: "twoHanded", rollTwice: "better" });
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toContain("2d20adv");
+  // The two-handed grip is remembered, and a critical hit doubles its d10.
+  const damage = await run("roll_attack_damage", { actorUuid: hero.uuid, attack: "Longsword", critical: true });
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toContain("2d10");
+  expect(damage.parts).toEqual([{ type: "slashing", total: damage.total }]);
+
+  const hit = await run("apply_rolled_damage", { targetUuid: banditToken, messageUuid: damage.messageUuid });
+  expect(hit).toMatchObject({ before: { value: 100 }, after: { value: 100 - damage.total } });
+  await run("undo_last_change");
+  expect(await hitPoints(run, banditActor)).toBe(100);
+  await run("update_document", { uuid: banditActor, changes: { "system.traits.dr.value": ["slashing"] } });
+  const resisted = await run("apply_rolled_damage", { targetUuid: banditToken, messageUuid: damage.messageUuid });
+  expect(resisted.after.value).toBe(100 - Math.floor(damage.total / 2));
+
+  // Spells: saves, half damage, and healing that heals.
+  const fire = await run("roll_attack_damage", { actorUuid: hero.uuid, attack: "Fireball" });
+  expect(fire).toMatchObject({ savingThrow: { dc: expect.any(Number), abilities: ["dex"], onSave: "half" }, parts: [{ type: "fire" }] });
+  const before = await hitPoints(run, banditActor);
+  await run("apply_rolled_damage", { targetUuid: banditToken, messageUuid: fire.messageUuid, portion: "half" });
+  expect(await hitPoints(run, banditActor)).toBe(before - Math.floor(fire.total / 2));
+  const cure = await run("roll_attack_damage", { actorUuid: hero.uuid, attack: "Cure Wounds" });
+  await run("update_document", { uuid: hero.uuid, changes: { "system.attributes.hp.value": 1 } });
+  expect((await run("apply_rolled_damage", { targetUuid: heroToken, messageUuid: cure.messageUuid })).after.value).toBe(Math.min(20, 1 + cure.total));
+
+  // A bow uses up arrows, and won't fire without them.
+  const { items } = await page.evaluate(`(() => ({ items: fromUuidSync("${hero.uuid}").items.map((i) => ({ name: i.name, uuid: i.uuid, quantity: i.system.quantity })) }))()`) as any;
+  const arrows = items.find((i: any) => i.name.startsWith("Arrow"));
+  await run("update_document", { uuid: arrows.uuid, changes: { "system.quantity": 1 } });
+  expect(await run("roll_attack", { actorUuid: hero.uuid, attack: "Longbow" })).toMatchObject({ ammunition: arrows.name });
+  await expect(run("roll_attack", { actorUuid: hero.uuid, attack: "Longbow" })).rejects.toThrow(/no ammunition/);
+  await expect(run("roll_attack", { actorUuid: hero.uuid, attack: "Trident" })).rejects.toThrow(/Longsword/);
+});
+
+test("checks, saves and death saves", async ({ page, run }) => {
+  const { uuid } = await run("create_document", {
+    documentName: "Actor",
+    data: { name: "Faller", type: "character", system: { abilities: { dex: { value: 14 } }, attributes: { hp: { value: 10, max: 10 } } } },
+  });
+  expect(await run("roll_check", { actorUuid: uuid, check: "stealth", dc: 1 })).toMatchObject({ rolled: "Stealth check", outcome: "success" });
+  expect(await run("roll_check", { actorUuid: uuid, check: "dex" })).toMatchObject({ rolled: "Dexterity check" });
+  expect(await run("roll_check", { actorUuid: uuid, check: "Thieves' Tools" })).toMatchObject({ rolled: "Thieves' Tools check" });
+  const save = await run("roll_check", { actorUuid: uuid, kind: "save", check: "Dexterity", dc: 40, modifiers: [{ label: "Bless", value: "1d4" }], visibility: "gm" });
+  expect(save).toMatchObject({ rolled: "Dexterity saving throw", outcome: "failure" });
+  expect(await page.evaluate("game.messages.contents.at(-1).whisper.length")).toBeGreaterThan(0);
+
+  await expect(run("roll_check", { actorUuid: uuid, kind: "death_save" })).rejects.toThrow(/not at 0/);
+  await run("update_document", { uuid, changes: { "system.attributes.hp.value": 0 } });
+  const death = await run("roll_check", { actorUuid: uuid, kind: "death_save", modifiers: [{ label: "Test", value: 9 }] });
+  expect(death.successes + death.failures + death.hitPoints).toBeGreaterThan(0);
+});

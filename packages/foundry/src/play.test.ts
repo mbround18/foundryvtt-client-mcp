@@ -213,7 +213,7 @@ test("a blind trait roll keeps its result from the player", async () => {
 
 test("Savage Worlds tools refuse other systems", async () => {
   env.game.system = { id: "dnd5e", title: "D&D" };
-  await expect(call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" })).rejects.toThrow("Use roll_dice");
+  await expect(call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" })).rejects.toThrow("otherwise roll_dice");
   await expect(call("spend_benny", { actorUuid: "Actor.red" })).rejects.toThrow("Savage Worlds");
 });
 

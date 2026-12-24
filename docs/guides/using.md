@@ -25,16 +25,32 @@ Ask in your own words. These are starting points.
 - *"Whose turn is it?"*
 - *"Say in character that we should leave."*
 
-Sheet rolls, damage and bennies need Savage Worlds. In other systems, give Claude the formula: *"roll 1d20+5"*.
+Rolls from the sheet work in Savage Worlds, D&D 5e and Pathfinder 2e; bennies are for Savage Worlds. In other systems, give Claude
+the formula: *"roll 1d20+5"*.
 
 Your sheet's modifiers are counted for you. Situational ones, such as an edge that only applies in the dark, are left out and
 listed, so you can say when one applies. For anything else, say so: *"with -4 for the called shot"*. Attacks roll one shot; use the
 sheet for a higher rate of fire.
 To reroll with a benny, click the reroll button on the chat card.
 
+### D&D 5e and Pathfinder 2e
+
+- *"Attack the bandit with my longsword, two-handed, with advantage."*
+- *"Roll the damage and apply it."*
+- *"Fireball: roll the damage, then save for each goblin and apply half to those who make it."*
+- *"Make a Stealth check against DC 15."*
+- *"Roll my death save."*
+
+You can apply damage only to creatures you own, so as a player, leave that to the GM. The game counts resistances and temporary
+hit points. A few things are left to you:
+
+- Rolling a spell doesn't use up its slot, and its damage is rolled at the spell's normal level.
+- D&D doesn't count conditions, range or cover by itself, so tell Claude when you have advantage or a penalty.
+- In Pathfinder, say if it's your second or third attack this turn. Characters at 0 hit points aren't marked as dying until you ask.
+
 ## Run a fight
 
-As the GM:
+As the GM, on creatures from your world or straight from a compendium:
 
 - *"Make a battle map, put Redline on the left and four thugs on the right, and start combat."*
 - *"Hide two of the thugs."*
@@ -74,7 +90,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds and statuses from applied damage | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.

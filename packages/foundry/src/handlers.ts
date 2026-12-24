@@ -1,6 +1,7 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
+import { d20Handlers } from "./d20.ts";
 import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 import { mapImportHandlers } from "./map-import.ts";
@@ -32,6 +33,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
 
   return {
     ...swadeHandlers(env, undo),
+    ...d20Handlers(env, undo),
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
@@ -309,6 +311,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
             flavor: m.flavor ? visible(m.flavor) : undefined,
             text: visible(m.content),
             whisper: m.whisper.length > 0 || undefined,
+            uuid: m.rolls.length ? m.uuid : undefined,
             rolls: m.rolls.length ? m.rolls.map((r: any) => ({ formula: r.formula, total: r.total })) : undefined,
           };
         });

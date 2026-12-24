@@ -11,10 +11,10 @@
 | `apps/extension` | Thin: `background` (socket) → `content` (relay) → `page` (Foundry's own JS world). |
 
 To add a tool, add it to `packages/contract/src/tools.ts`; the type checker then requires a handler in
-`packages/foundry/src/handlers.ts` (Savage Worlds rules go in `swade.ts`). If it changes documents, record the change with `undo.ts`. Bump `PROTOCOL_VERSION` if a wire
+`packages/foundry/src/handlers.ts` (Savage Worlds rules go in `swade.ts`; `d20.ts` holds the tools that `dnd5e.ts` and `pf2e.ts` share). If it changes documents, record the change with `undo.ts`. Bump `PROTOCOL_VERSION` if a wire
 message changes in a way the other side cannot ignore.
 
-A tool that needs a Foundry module gets a `feature` in `tools.ts`, and `listFeatures` in `packages/foundry/src/map-import.ts`
+A tool that needs a Foundry module or game system gets a `feature` in `tools.ts`, and `listFeatures` in `packages/foundry/src/features.ts`
 says whether the open game has it. Claude sees the tool only while it does.
 
 ## Running from source
@@ -42,8 +42,10 @@ headlessly against a stand-in Foundry page. It uses Selenium because Playwright 
 2. `pnpm exec playwright install chromium`
 3. The first time, `scripts/real-foundry.sh start`, then your licence key and the licence agreement at <http://localhost:30300/license>.
 
-The script downloads the Savage Worlds system and the Universal Battlemap Importer module. Each run starts a new world on a port only your computer can reach, and deletes the previous one. Playwright
+The script downloads the game system and the Universal Battlemap Importer module. Each run starts a new world on a port only your computer can reach, and deletes the previous one. Playwright
 runs the extension's page script directly in Chromium. This never runs in CI: do not commit or publish Foundry or a licence key.
+
+It tests one game system per run: Savage Worlds, or `FOUNDRY_SYSTEM=dnd5e pnpm test:foundry` or `FOUNDRY_SYSTEM=pf2e pnpm test:foundry`.
 
 To try one of your own maps, set `FOUNDRY_E2E_MAP` to its path; the result is pictured in `dist/imported-map.png`.
 
@@ -76,7 +78,7 @@ really cannot work, because every user then has to update theirs.
 - **The server reads map files, not Claude.** They run to 50 MB. Only map extensions are accepted, so it is not a way to
   read other files.
 - **Undo history lives in the page.** It holds the last 50 changes and dies with the tab. Undo refuses when a later edit would be lost.
-- **Game rules stay in the game system.** SWADE tools call the system's own roll methods, so its modifiers are never copied here.
+- **Game rules stay in the game system.** The tools call the system's own roll methods, so its modifiers are never copied here.
 - **The user allows sites at runtime.** One signed build works for everyone. Firefox's permission list is the only record.
 - **One session owns the port.** Later ones connect to it as clients and one takes over when it exits. They are told apart
   from browsers by having no Origin header.

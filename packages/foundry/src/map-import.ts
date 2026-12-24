@@ -1,4 +1,4 @@
-import type { Feature, ToolHandlers } from "@foundryvtt-client-mcp/contract";
+import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import type { FoundryEnv } from "./env.ts";
 import { showScene } from "./scene.ts";
 import type { recorder } from "./undo.ts";
@@ -6,14 +6,11 @@ import type { recorder } from "./undo.ts";
 const MODULE = "dd-import";
 
 /** The module has no public API, so check that the one method used here still exists. */
-const canImportMaps = ({ game, CONFIG, DDImporter }: FoundryEnv): boolean =>
+export const canImportMaps = ({ game, CONFIG, DDImporter }: FoundryEnv): boolean =>
   !!game.modules?.get(MODULE)?.active &&
   typeof DDImporter?.prototype?._handleImport === "function" &&
   CONFIG.Scene.documentClass.canUserCreate(game.user) &&
   game.user.can("FILES_UPLOAD");
-
-/** What this user can do in this game beyond the ordinary tools. */
-export const listFeatures = (env: FoundryEnv): Feature[] => (canImportMaps(env) ? ["map-import"] : []);
 
 export function mapImportHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder>): Pick<ToolHandlers, "import_map"> {
   const { game, Hooks, DDImporter } = env;

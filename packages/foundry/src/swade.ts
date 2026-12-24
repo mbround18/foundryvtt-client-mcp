@@ -25,7 +25,7 @@ export function swadeHandlers(
 
   function requireSwade() {
     if (game.system.id !== "swade") {
-      throw new Error(`This tool follows the Savage Worlds (SWADE) rules, and this game uses ${game.system.title}. Use roll_dice.`);
+      throw new Error(`This tool follows the Savage Worlds (SWADE) rules, and this game uses ${game.system.title}. Use roll_check, roll_attack and roll_attack_damage if you have them, otherwise roll_dice.`);
     }
   }
 
