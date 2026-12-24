@@ -1,5 +1,5 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
-import { owned } from "./access.ts";
+import { owned, readable } from "./access.ts";
 import type { FoundryEnv } from "./env.ts";
 import { showScene, topLeftOf } from "./scene.ts";
 import type { recorder } from "./undo.ts";
@@ -111,21 +111,53 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
     async place_tokens({ tokens }) {
       const { scene, grid, dimensions } = viewed();
       if (!classOf("Token").canUserCreate(game.user)) throw new Error("This user may not create tokens.");
-      const data = [];
+      const actors = new Map<string, any>();
+      const spots = [];
       for (const { actorUuid, column, row, hidden } of tokens) {
-        const actor = await owned(env, actorUuid);
+        let actor = await readable(env, actorUuid);
         if (actor.documentName !== "Actor") throw new Error(`${actorUuid} is not an actor. Nothing was placed.`);
-        if (actor.pack) throw new Error(`${actor.name} is in a compendium; it has to be in the world first. Nothing was placed.`);
+        if (actor.pack) {
+          const copy = [...game.actors].find((a: any) => a.isOwner && a._stats.compendiumSource === actor.uuid);
+          if (!copy && !classOf("Actor").canUserCreate(game.user)) {
+            throw new Error(`${actor.name} is in a compendium, and this user may not create actors. Nothing was placed.`);
+          }
+          actor = copy ?? actor;
+        }
+        if (!actor.pack) await owned(env, actor.uuid);
+        actors.set(actorUuid, actor);
         const { x, y } = topLeftOf(grid, column, row);
         const { left, top, right, bottom } = dimensions.sceneRect;
         if (x < left || y < top || x >= right || y >= bottom) {
           throw new Error(`Column ${column}, row ${row} is outside the scene. Nothing was placed.`);
         }
-        data.push((await actor.getTokenDocument({ x, y, hidden }, { parent: scene })).toObject());
+        spots.push({ actorUuid, x, y, hidden });
       }
-      const placed: any[] = await scene.createEmbeddedDocuments("Token", data);
-      undo.record(`place ${placed.map((t) => t.name).join(", ")}`, placed.map(undo.created));
-      return { scene: scene.name, placed: placed.map((t) => ({ uuid: t.uuid, name: t.name })) };
+
+      const copied: any[] = [];
+      const placed: any[] = [];
+      try {
+        for (const [uuid, actor] of actors) {
+          if (!actor.pack) continue;
+          const copy = await classOf("Actor").create(game.actors.fromCompendium(actor), { fromCompendium: true });
+          if (!copy) throw new Error(`Foundry cancelled copying ${actor.name} into the world.`);
+          copied.push(copy);
+          actors.set(uuid, copy);
+        }
+        const data = [];
+        for (const { actorUuid, ...spot } of spots) {
+          data.push((await actors.get(actorUuid).getTokenDocument(spot, { parent: scene })).toObject());
+        }
+        placed.push(...(await scene.createEmbeddedDocuments("Token", data)));
+      } finally {
+        // Undo works backwards, so the tokens go before the actors they stand for.
+        const made = [...copied, ...placed];
+        undo.record(`place ${(placed.length ? placed : copied).map((d) => d.name).join(", ")}`, made.map(undo.created));
+      }
+      return {
+        scene: scene.name,
+        placed: placed.map((t) => ({ uuid: t.uuid, name: t.name })),
+        copiedIntoWorld: copied.length ? copied.map((a) => ({ uuid: a.uuid, name: a.name })) : undefined,
+      };
     },
 
     target_tokens({ tokenUuids }) {

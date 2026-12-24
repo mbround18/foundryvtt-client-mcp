@@ -254,7 +254,7 @@ export const tools = {
     timeoutMs: 180_000,
   },
   place_tokens: {
-    description: "Put actors on the scene being viewed, by grid square counted from 0 at the top left. Place the same actor several times for a group of extras.",
+    description: "Put actors on the scene being viewed, by grid square counted from 0 at the top left. Place the same actor several times for a group of extras. An actor from a compendium is copied into the world first, unless a copy is already there.",
     input: z.object({
       tokens: z
         .array(

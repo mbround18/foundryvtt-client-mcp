@@ -134,6 +134,36 @@ test("tokens go on their square, and none are placed if one is off the map", asy
   expect(scene.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
 });
 
+test("a compendium actor is copied into the world once, and undo removes the copy after its tokens", async () => {
+  const monster = doc("Actor", "wolf", { pack: "dnd5e.monsters", uuid: "Compendium.wolf" });
+  documents.set(monster.uuid, monster);
+  env.game.packs.set(monster.pack, { visible: true });
+  const gone: string[] = [];
+  const { getTokenDocument } = documents.get("Actor.thug");
+  const create = vi.fn(async () => {
+    const copy = doc("Actor", "copy", { getTokenDocument, _stats: { compendiumSource: monster.uuid }, delete: async () => gone.push("actor") });
+    env.game.actors.push(copy);
+    return copy;
+  });
+  env.game.actors = Object.assign([] as any[], { fromCompendium: () => ({}) });
+  env.CONFIG.Actor = { documentClass: { canUserCreate: () => true, create } };
+  const wolf = (column: number) => ({ actorUuid: monster.uuid, column, row: 1 });
+
+  await expect(call("place_tokens", { tokens: [wolf(1), wolf(99)] })).rejects.toThrow("outside the scene");
+  expect(create).not.toHaveBeenCalled();
+  const { placed, copiedIntoWorld } = await call("place_tokens", { tokens: [wolf(1), wolf(2)] });
+  expect([placed.length, copiedIntoWorld]).toEqual([2, [{ uuid: "Actor.copy", name: "copy" }]]);
+  for (const { uuid } of placed) documents.get(uuid).delete = async () => gone.push("token");
+  await call("undo_last_change");
+  expect(gone).toEqual(["token", "token", "actor"]);
+  expect(await call("place_tokens", { tokens: [wolf(3)] })).not.toHaveProperty("copiedIntoWorld.0");
+  expect(create).toHaveBeenCalledTimes(1);
+
+  env.game.actors.length = 0;
+  env.CONFIG.Actor.documentClass.canUserCreate = () => false;
+  await expect(call("place_tokens", { tokens: [wolf(1)] })).rejects.toThrow("may not create actors");
+});
+
 test("squares are counted on a gridless map too", async () => {
   Object.assign(env.canvas.grid, { isGridless: true, sizeX: 50, sizeY: 50 });
   await place();
