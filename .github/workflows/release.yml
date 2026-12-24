@@ -35,7 +35,7 @@ jobs:
       version: ${{ steps.semver.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
+      - uses: mbround18/paws/actions/paws-up@a924e7f5013b6ce6a592d39b55ca95384cd0f164 # v0.0.1-prerelease.59
         with:
           version: action-ref
           verify: "true"
@@ -73,9 +73,28 @@ jobs:
         with:
           name: release
           path: release
-      # TODO(paws): use paws semver --push once it can attach files. gh keeps the release a draft until all are uploaded,
-      # which matters because installed extensions poll updates.json in the latest release.
-      - run: gh release create "$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
+      - uses: mbround18/paws/actions/paws-up@a924e7f5013b6ce6a592d39b55ca95384cd0f164 # v0.0.1-prerelease.59
+        with:
+          version: action-ref
+          verify: "true"
+          install-dagger: "false"
+      # The release stays a draft until every file is uploaded, which matters because installed extensions poll
+      # updates.json in the latest release. A re-run after a failed upload finds the tag and finishes that release.
+      - name: Publish
+        run: |
+          assets=()
+          for file in release/*; do assets+=(--asset "$file"); done
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --silent; then
+            exec paws release upload-assets --tag "$VERSION" "${assets[@]}"
+          fi
+          next="$(paws semver --prefix v --increment "$INCREMENT")"
+          if [ "$next" != "$VERSION" ]; then
+            echo "::error::The signed files are $VERSION, but the next version is now $next. Run the workflow again."
+            exit 1
+          fi
+          paws semver --prefix v --increment "$INCREMENT" --push "${assets[@]}"
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
+          INCREMENT: ${{ inputs.increment }}
