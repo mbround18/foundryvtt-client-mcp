@@ -104,7 +104,7 @@ const popupShows = async (state) =>
 
 test("lists the tools", async () => {
   const { result } = await mcp.request("tools/list", {});
-  assert.ok(result.tools.length >= 29);
+  assert.ok(result.tools.length >= 30);
   assert.equal(result.tools.find((t) => t.name === "delete_document").annotations.destructiveHint, true);
 });
 

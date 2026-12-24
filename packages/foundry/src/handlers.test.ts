@@ -197,8 +197,8 @@ test("journals: creation needs permission, and overwriting returns the old text"
 
 test("tokens: unseen ones are left out, walls and pause stop movement", async () => {
   const token = (id: string, level: number, isVisible: boolean, extra = {}) =>
-    doc("Token", id, level, {}, { x: 100, y: 200, object: { isVisible, center: { x: 150, y: 250 }, checkCollision: vi.fn(() => false) }, parent: null, displayName: 0, ...extra });
-  const mine = token("mine", 3, true, { move: vi.fn(async () => true) });
+    doc("Token", id, level, {}, { x: 80, y: 200, _source: { x: 100, y: 200 }, object: { isVisible, center: { x: 130, y: 250 }, checkCollision: vi.fn(() => false) }, parent: null, displayName: 0, ...extra });
+  const mine = token("mine", 3, true, { move: vi.fn(async (to: any) => (Object.assign(mine._source, to), true)) });
   const scene = { tokens: [mine, token("orc", 0, true), token("lurker", 0, false)] };
   mine.parent = scene;
   docs.push(...scene.tokens);
@@ -208,7 +208,9 @@ test("tokens: unseen ones are left out, walls and pause stop movement", async ()
     { uuid: "Token.mine", name: "mine", owned: true, column: 1, row: 2 },
     { uuid: "Token.orc", name: "(name hidden)", owned: false, column: 1, row: 2 },
   ]);
-  await call("move_token", { tokenUuid: "Token.mine", right: 2 });
+  // The token is still sliding into place from an earlier move, so its x and centre are 20 behind.
+  expect(await call("move_token", { tokenUuid: "Token.mine", right: 2 })).toEqual({ completed: true, column: 3, row: 2 });
+  expect(mine.object.checkCollision.mock.calls[0]![0]).toEqual({ x: 350, y: 250 });
   expect(mine.move).toHaveBeenCalledWith({ x: 300, y: 200 });
 
   mine.object.checkCollision.mockReturnValue(true);

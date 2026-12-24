@@ -173,6 +173,12 @@ export const tools = {
     input: z.object({ itemUuid: uuid, raise: z.boolean().default(false), ...rollOptions }),
     annotations: add,
   },
+  reload_weapon: {
+    description:
+      "Savage Worlds only: reload a weapon the way its sheet button does, using up spare ammunition or power points if the game counts those. Needs the Ammo Management setting. Only when the user asks.",
+    input: z.object({ weaponUuid: uuid }),
+    annotations: overwrite,
+  },
   spend_benny: {
     description:
       "Savage Worlds only: spend one of the character's bennies, announced in chat. Only when the user asks. To reroll with a benny the user clicks the reroll button on the chat card, which spends it.",

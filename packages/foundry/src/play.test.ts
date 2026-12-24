@@ -111,6 +111,27 @@ test("an attack uses the weapon's skill, modifiers and ammunition", async () => 
   expect(actor.rollSkill).toHaveBeenCalledTimes(1);
 });
 
+test("a weapon reloads as the sheet does, and says why when it cannot", async () => {
+  const reload = () => call("reload_weapon", { weaponUuid: "Item.gun" });
+  let managed = false;
+  env.game.settings = { get: () => managed };
+  Object.assign(gun.system, { hasReloadButton: true, currentShots: 0, shots: 6, ammo: "Bullets" });
+  gun.reload = vi.fn(async () => ((gun.system.currentShots = 6), true));
+  await expect(reload()).rejects.toThrow("Ammo Management is off");
+  managed = true;
+  expect(await reload()).toEqual({ reloaded: true, shots: 6, of: 6 });
+  await expect(reload()).rejects.toThrow("already full");
+  gun.system.currentShots = 1;
+  gun.reload = async () => false;
+  await expect(reload()).rejects.toThrow('no "Bullets"');
+  vi.useFakeTimers();
+  gun.reload = () => new Promise(() => {});
+  const asked = reload();
+  await vi.advanceTimersByTimeAsync(3000);
+  vi.useRealTimers();
+  expect(await asked).toMatchObject({ reloaded: false, waiting: expect.stringContaining("magazine") });
+});
+
 test("attributes roll, and a missing skill is only tried unskilled when asked", async () => {
   await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" });
   expect(actor.rollAttribute).toHaveBeenCalledWith("vigor", expect.anything());

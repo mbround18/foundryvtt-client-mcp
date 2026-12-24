@@ -53,10 +53,12 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
   }
 
   /** SWADE asks "start a new round?" in a window. The user has already said so by asking for it here. */
-  async function confirmed(work: () => Promise<unknown>) {
+  async function confirmed(work: () => Promise<unknown>, onRoundEnd: () => void) {
     const title = game.i18n.localize("SWADE.Combat.AdvanceRoundTitle");
     const id = Hooks.on("renderDialogV2", (dialog: any) => {
-      if (dialog.title === title) dialog.element.querySelector('button[data-action="yes"]')?.click();
+      if (dialog.title !== title) return;
+      onRoundEnd();
+      dialog.element.querySelector('button[data-action="yes"]')?.click();
     });
     try {
       await work();
@@ -180,14 +182,16 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
         return view(combat);
       }
       const { round } = combat;
-      if (!combat.system?.awaitingNextRound) {
+      let roundEnds = !!combat.system?.awaitingNextRound;
+      if (!roundEnds) {
         const step = () => (action === "next_turn" ? combat.nextTurn() : combat.nextRound());
-        await patiently(combat, () => (isSwade() ? confirmed(step) : step()));
+        await patiently(combat, () => (isSwade() ? confirmed(step, () => (roundEnds = true)) : step()));
       }
       // SWADE holds the new round back until everyone has a card, then starts it by itself.
-      if (game.user.isGM && combat.system?.awaitingNextRound && !waiting.has(combat.id)) {
-        await draw(combat);
-        for (let i = 0; i < 20 && combat.round === round && !undrawn(combat).length; i++) {
+      // With automatic initiative the cards are already dealt here, but the round may not have started yet.
+      if (game.user.isGM && roundEnds && !waiting.has(combat.id)) {
+        if (combat.system.awaitingNextRound) await draw(combat);
+        for (let i = 0; i < 30 && combat.round === round && !undrawn(combat).length; i++) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       }

@@ -48,6 +48,7 @@ function fakeCombat() {
       if (!yes) return;
       for (const t of c.turns) t.initiative = null;
       c.system.awaitingNextRound = true;
+      if (c.autoInit) await c.rollInitiative(c.turns.map((t: any) => t.id));
     }),
     delete: vi.fn(async () => void (env.game.combat = null)),
   };
@@ -129,6 +130,13 @@ test("a fight is set up, begun, and carried into a second round", async () => {
   expect(dialogs.size).toBe(0);
   expect(await call("advance_combat", { action: "end" })).toEqual({ active: false });
   expect(combat.delete).toHaveBeenCalled();
+});
+
+test("a round that SWADE deals by itself has begun when the answer comes", async () => {
+  await call("start_combat", { tokenUuids: await place() });
+  combat.autoInit = true;
+  expect(await call("advance_combat", { action: "next_round" })).toMatchObject({ round: 2 });
+  expect(combat.rollInitiative).toHaveBeenCalledTimes(2);
 });
 
 test("a player who may choose a card is waited for", async () => {

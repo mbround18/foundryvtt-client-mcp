@@ -23,14 +23,14 @@ beforeEach(() => {
       i18n: { localize: (s: string) => (s === "ammoManagement" ? "Ammo Management" : s) },
       settings: {
         settings: new Map([
-          setting("swade.ammoManagement"), setting("swade.wealthType", { choices: { currency: "Currency", none: "None" } }),
+          setting("swade.ammoManagement", { config: false }), setting("swade.wealthType", { choices: { currency: "Currency", none: "None" } }),
           setting("x.apiKey"), setting("core.volume", { scope: "client" }), setting("x.internal", { config: false }), setting("x.table"),
         ]),
         get: (n: string, k: string) => values[`${n}.${k}`],
         set: async (n: string, k: string, v: any) => (values[`${n}.${k}`] = v),
       },
     },
-    foundry: {}, CONFIG: {}, CONST: {}, canvas: {}, Hooks: {},
+    foundry: {}, CONFIG: { SWADE: { settingConfig: { settings: ["ammoManagement"] } } }, CONST: {}, canvas: {}, Hooks: {},
   };
 });
 

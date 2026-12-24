@@ -16,7 +16,7 @@ function asFormula({ label, value }: Modifier): string {
 }
 
 /** Savage Worlds rolls. The system works out wounds, status, range and cover, so nothing here repeats its rules. */
-export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" | "roll_damage" | "spend_benny"> {
+export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" | "roll_damage" | "reload_weapon" | "spend_benny"> {
   const { game, CONFIG, Hooks } = env;
 
   function requireSwade() {
@@ -122,6 +122,24 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
       built.isHeavyWeapon = !!system.isHeavyWeapon;
       const { hidden, report } = await post(built, all, `${item.name} damage - AP ${built.ap}`, actor, visibility);
       return hidden ? { ...report, result: BLIND } : { ...report, dice: built.result, total: built.total, ap: built.ap };
+    },
+
+    async reload_weapon({ weaponUuid }) {
+      requireSwade();
+      const weapon = await owned(env, weaponUuid);
+      const { system } = weapon;
+      if (!game.settings.get("swade", "ammoManagement")) throw new Error("Ammo Management is off in this game (setting swade.ammoManagement).");
+      if (weapon.type !== "weapon" || !system.hasReloadButton) throw new Error(`${weapon.name} is not something to reload.`);
+      if (system.currentShots >= system.shots) throw new Error(`${weapon.name} is already full.`);
+
+      // With several magazines SWADE asks which one in a window, and only the user can answer that.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const patience = new Promise<"asking">((resolve) => (timer = setTimeout(resolve, 3000, "asking")));
+      const done = await Promise.race([weapon.reload(), patience]);
+      clearTimeout(timer);
+      if (done === "asking") return { reloaded: false, waiting: "The user has to choose a magazine in the Foundry window." };
+      if (!done) throw new Error(`${weapon.name} was not reloaded: ${weapon.actor?.name} has no "${system.ammo || "ammunition set for it"}" left.`);
+      return { reloaded: true, shots: weapon.system.currentShots, of: weapon.system.shots };
     },
 
     async spend_benny({ actorUuid }) {

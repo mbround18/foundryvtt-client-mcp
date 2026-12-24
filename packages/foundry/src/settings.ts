@@ -14,9 +14,14 @@ export function settingsHandlers(
   const { game } = env;
   const text = (key: unknown) => (typeof key === "string" && key ? htmlToText(game.i18n.localize(key)) : undefined);
 
-  /** Settings without `config` are internal, and world settings are only offered to users who may change them. */
+  /** Settings without `config` are internal, except those SWADE shows in its own window (ammunition, setting rules). */
+  const isShown = (id: string, s: any) =>
+    s.config || (s.namespace === "swade" && !!env.CONFIG.SWADE?.settingConfig?.settings?.includes(id.slice("swade.".length)));
+  /** World settings are only offered to users who may change them. */
   const offered = (): [string, any][] =>
-    [...game.settings.settings].filter(([, s]) => s.config && (s.scope !== "world" || game.user.can("SETTINGS_MODIFY")));
+    [...game.settings.settings].filter(
+      ([id, s]) => isShown(id, s) && (s.scope !== "world" || game.user.can("SETTINGS_MODIFY")),
+    );
   // Modules keep service keys in settings, and those have no business in a conversation.
   const isSecret = (id: string, s: any) => SECRET.test(`${id} ${text(s.name) ?? ""}`);
 

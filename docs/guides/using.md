@@ -17,6 +17,7 @@ Ask in your own words. These are starting points.
 
 - *"Roll Notice."*
 - *"Shoot the guard with my pistol. If I hit with a raise, roll damage."* Claude marks the target for you, or you can mark it in Foundry.
+- *"Reload my pistol."* (Savage Worlds, with ammo management on)
 - *"I'm prone."*
 - *"Whose turn is it?"*
 - *"Say in character that we should leave."*

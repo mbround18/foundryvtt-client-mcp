@@ -12,6 +12,9 @@ const ref = (doc: any) => ({ uuid: doc.uuid, name: doc.name, type: doc.type });
 const matches = (name: string | undefined, query: string) => (name ?? "").toLowerCase().includes(query.toLowerCase());
 const page = <T>(all: T[], limit: number) => ({ total: all.length, results: all.slice(0, limit) });
 
+/** Where a token really is: its own x and y lag behind while Foundry animates a move. */
+const savedPosition = (token: any): { x: number; y: number } => ({ x: token._source.x, y: token._source.y });
+
 /** One handler per tool, run inside the Foundry page as the logged-in user. */
 export function createHandlers(env: FoundryEnv, history: History): ToolHandlers {
   const { game, foundry, CONFIG, CONST } = env;
@@ -318,7 +321,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       return [...canvas.scene.tokens]
         .filter((t: any) => t.isOwner || t.object?.isVisible)
         .map((t: any) => {
-          const { i, j } = canvas.grid.getOffset({ x: t.x, y: t.y });
+          const { i, j } = canvas.grid.getOffset(savedPosition(t));
           const named = t.isOwner || t.displayName === modes.HOVER || t.displayName === modes.ALWAYS;
           return { uuid: t.uuid, name: named ? t.name : "(name hidden)", owned: t.isOwner, column: j, row: i };
         });
@@ -332,13 +335,16 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       if (game.paused && !game.user.isGM) throw new Error("The game is paused.");
       const dx = right * canvas.grid.sizeX;
       const dy = down * canvas.grid.sizeY;
-      const { x, y } = token.object.center;
+      const from = savedPosition(token);
+      const x = token.object.center.x + from.x - token.x;
+      const y = token.object.center.y + from.y - token.y;
       // Whether API moves respect walls by default is undocumented, so check the way a drag would.
       if (token.object.checkCollision({ x: x + dx, y: y + dy }, { type: "move", mode: "any" })) {
         throw new Error("A wall is in the way. Try a shorter move or go around it.");
       }
-      const completed = await token.move({ x: token.x + dx, y: token.y + dy });
-      return { completed, x: token.x, y: token.y };
+      const completed = await token.move({ x: from.x + dx, y: from.y + dy });
+      const { i, j } = canvas.grid.getOffset(savedPosition(token));
+      return { completed, column: j, row: i };
     },
   };
 }
