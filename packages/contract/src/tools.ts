@@ -1,6 +1,15 @@
 import { z } from "zod";
 
 const uuid = z.string().describe('Foundry UUID, e.g. "Actor.abc123" or "Actor.abc123.Item.def456"');
+const visibility = z.enum(["public", "gm", "blind", "self"]).default("public");
+const rollOptions = {
+  modifiers: z
+    .array(z.object({ label: z.string(), value: z.union([z.number(), z.string()]) }))
+    .default([])
+    .describe('Situational extras, e.g. {"label": "Called shot", "value": -4}. Wounds, status and gear are already counted'),
+  include: z.array(z.string()).default([]).describe("Labels from an earlier roll's notApplied list that do apply this time"),
+  visibility,
+};
 const data = z.record(z.string(), z.unknown());
 
 const read = { readOnlyHint: true, openWorldHint: false };
@@ -58,7 +67,7 @@ export const tools = {
   },
   update_document: {
     description:
-      "Change fields on a document. Unmentioned fields stay as they are, but arrays are replaced whole. Returns the previous values of the changed fields, so passing `before` back undoes the edit.",
+      "Change fields on a document. Unmentioned fields stay as they are, but arrays are replaced whole. Returns the previous values of the changed fields; undo_last_change puts them back.",
     input: z.object({
       uuid,
       changes: data.describe('Dot paths or nested objects, e.g. {"system.attributes.agility.die.sides": 8}'),
@@ -66,8 +75,16 @@ export const tools = {
     annotations: overwrite,
   },
   delete_document: {
-    description: "Permanently delete a document. Confirm with the user first. Returns its full data so it can be recreated.",
+    description: "Permanently delete a document. Confirm with the user first. Returns its full data, and whether undo_last_change can restore it.",
     input: z.object({ uuid }),
+    annotations: overwrite,
+  },
+  undo_last_change: {
+    description:
+      "Put back the most recent create, edit, delete, compendium add or journal write made with these tools; call again to go further back. Refuses if someone changed the same thing since. Chat, rolls, bennies, statuses and token moves cannot be undone. Forgotten when the tab reloads.",
+    input: z.object({
+      overwrite: z.boolean().default(false).describe("Undo even though it was changed since, losing that newer change. Ask the user first"),
+    }),
     annotations: overwrite,
   },
   list_compendiums: {
@@ -76,12 +93,20 @@ export const tools = {
     annotations: read,
   },
   search_compendiums: {
-    description: "Search visible compendium packs by name: edges, hindrances, gear, powers, rules text. Read a hit with get_document.",
+    description:
+      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches names; set inText to match descriptions and rules text too. Read a hit with get_document.",
     input: z.object({
       query: z.string().default(""),
       documentName: z.string().default("Item"),
       type: z.string().optional().describe('Subtype, e.g. "edge", "skill", "weapon"'),
       pack: z.string().optional().describe("Limit to one pack id from list_compendiums"),
+      inText: z.boolean().default(false).describe('Also search descriptions, or journal pages with documentName "JournalEntry". Slower'),
+      where: data
+        .optional()
+        .describe(
+          'Field filters by dot path; a list matches if any entry does. SWADE Novice edges: {"system.requirements": {"type": "rank", "value": 0}} (1 Seasoned, 2 Veteran, 3 Heroic, 4 Legendary)',
+        ),
+      fields: z.array(z.string()).default([]).describe('Fields to return with each hit, e.g. ["system.requirements"], to compare many at once'),
       limit: z.number().int().min(1).max(200).default(50),
     }),
     annotations: read,
@@ -127,9 +152,42 @@ export const tools = {
       formula: z.string(),
       flavor: z.string().default("").describe("What the roll is for"),
       actorUuid: uuid.optional().describe("Resolve @paths in the formula from this actor, and roll as them"),
-      visibility: z.enum(["public", "gm", "blind", "self"]).default("public"),
+      visibility,
     }),
     annotations: add,
+  },
+  roll_trait: {
+    description:
+      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the target the user has marked. Uses ammunition. Never reroll without the user asking.",
+    input: z.object({
+      actorUuid: uuid,
+      trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the weapon\'s skill'),
+      weaponUuid: uuid.optional().describe("Attack with this weapon"),
+      unskilled: z.boolean().default(false).describe("Try a skill the character lacks, at d4-2"),
+      ...rollOptions,
+    }),
+    annotations: add,
+  },
+  roll_damage: {
+    description: "Savage Worlds only: roll a weapon's or power's damage into chat, visible to the table. Set raise if the attack hit with a raise.",
+    input: z.object({ itemUuid: uuid, raise: z.boolean().default(false), ...rollOptions }),
+    annotations: add,
+  },
+  spend_benny: {
+    description:
+      "Savage Worlds only: spend one of the character's bennies, announced in chat. Only when the user asks. To reroll with a benny the user clicks the reroll button on the chat card, which spends it.",
+    input: z.object({ actorUuid: uuid }),
+    annotations: overwrite,
+  },
+  set_status: {
+    description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has.",
+    input: z.object({ actorUuid: uuid, status: z.string().describe("Status id"), active: z.boolean() }),
+    annotations: overwrite,
+  },
+  get_combat: {
+    description: "See the fight as the combat tracker shows it: round, turn order, initiative (and action cards), who is up, on hold or defeated.",
+    input: z.object({}),
+    annotations: read,
   },
   recent_chat: {
     description: "Read recent chat messages the user can see, oldest first.",

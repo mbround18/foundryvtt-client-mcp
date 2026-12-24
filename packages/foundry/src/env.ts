@@ -8,4 +8,5 @@ export type FoundryEnv = {
   CONFIG: any;
   CONST: any;
   canvas: any;
+  Hooks: any;
 };

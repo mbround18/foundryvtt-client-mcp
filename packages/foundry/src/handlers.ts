@@ -1,16 +1,19 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable } from "./access.ts";
-import { getPath, htmlToText, leafPaths, stripSecrets } from "./data.ts";
+import { excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 import { describeFields } from "./schema.ts";
+import { swadeHandlers } from "./swade.ts";
+import { recorder, type History } from "./undo.ts";
 
 const ref = (doc: any) => ({ uuid: doc.uuid, name: doc.name, type: doc.type });
 const matches = (name: string | undefined, query: string) => (name ?? "").toLowerCase().includes(query.toLowerCase());
 const page = <T>(all: T[], limit: number) => ({ total: all.length, results: all.slice(0, limit) });
 
 /** One handler per tool, run inside the Foundry page as the logged-in user. */
-export function createHandlers(env: FoundryEnv): ToolHandlers {
+export function createHandlers(env: FoundryEnv, history: History): ToolHandlers {
   const { game, foundry, CONFIG, CONST } = env;
+  const undo = recorder(env, history);
   const classOf = (documentName: string) => CONFIG[documentName].documentClass;
   const visiblePacks = (documentName?: string) =>
     game.packs.filter((p: any) => p.visible && (!documentName || p.documentName === documentName));
@@ -18,6 +21,8 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
     classOf("ChatMessage").getSpeaker(actorUuid ? { actor: await owned(env, actorUuid) } : {});
 
   return {
+    ...swadeHandlers(env),
+
     foundry_status() {
       const { user } = game;
       return {
@@ -94,28 +99,46 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
         created = await cls.create(data);
       }
       if (!created) throw new Error("Foundry cancelled the creation; the game system or a module blocked it.");
+      undo.record(`create ${created.name}`, [undo.created(created)]);
       return ref(created);
     },
 
     async update_document({ uuid, changes }) {
       const doc = await owned(env, uuid);
       const paths = leafPaths(changes);
-      const snapshot = () => {
-        const source = doc.toObject();
-        return Object.fromEntries(paths.map((p) => [p, getPath(source, p) ?? null]));
-      };
-      const before = snapshot();
+      const embedded = paths.map((p) => p.split(".")[0]!).find((key) => key in (doc.collections ?? {}));
+      if (embedded) throw new Error(`Change the ${embedded} of ${doc.name} one at a time by their own UUID, so that it can be undone.`);
+      const pick = (source: any) => Object.fromEntries(paths.map((p) => [p, getPath(source, p) ?? null]));
+      const original = doc.toObject();
       await doc.update(changes);
-      const after = snapshot();
+      undo.record(`edit ${doc.name}`, [undo.updated(doc, original)]);
+      const [before, after] = [pick(original), pick(doc.toObject())];
       return { ...ref(doc), changed: JSON.stringify(before) !== JSON.stringify(after), before, after };
     },
 
     async delete_document({ uuid }) {
       const doc = await owned(env, uuid);
+      const { documentName, name, parent } = doc;
       const deleted = doc.toObject();
+      const siblings = (): any[] => (parent ? [...parent.getEmbeddedCollection(documentName)] : [doc]);
+      const before = siblings().map((d) => d.toObject());
       if (!(await doc.delete())) throw new Error("Foundry cancelled the deletion.");
-      return { deleted };
+
+      const what = `delete ${name}`;
+      let impossible: string | undefined;
+      if (documentName === "Folder") impossible = "Foundry moved the folder's contents out of it.";
+      else if (!parent && !classOf(documentName).canUserCreate(game.user)) {
+        impossible = `this user may not create ${documentName} documents.`;
+      }
+      if (impossible) undo.recordImpossible(what, impossible);
+      else {
+        const left = new Set(parent ? siblings().map((d) => d.id) : []);
+        undo.record(what, [undo.deleted(documentName, parent, before.filter((d) => !left.has(d._id)))]);
+      }
+      return { deleted, canUndo: !impossible };
     },
+
+    undo_last_change: ({ overwrite }) => undo.undo(overwrite),
 
     list_compendiums({ documentName }) {
       return visiblePacks(documentName).map((p: any) => ({
@@ -126,17 +149,44 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
       }));
     },
 
-    async search_compendiums({ query, documentName, type, pack, limit }) {
+    async search_compendiums({ query, documentName, type, pack, inText, where, fields, limit }) {
       const packs = visiblePacks(documentName).filter((p: any) => !pack || p.collection === pack);
       if (pack && !packs.length) throw new Error(`No visible ${documentName} pack "${pack}".`);
-      const indexes = await Promise.all(
-        packs.map(async (p: any) =>
-          [...(await p.getIndex())]
-            .filter((e: any) => (!type || e.type === type) && matches(e.name, query))
-            .map((e: any) => ({ ...ref(e), pack: p.title })),
-        ),
+      const journals = documentName === "JournalEntry";
+      if (journals && (where || fields.length)) throw new Error("where and fields do not apply to journals; use inText.");
+      const extra = [...new Set([...fields, ...Object.keys(where ?? {}), ...(inText && !journals ? ["system.description"] : [])])];
+
+      const found = await Promise.all(
+        packs.map(async (p: any) => {
+          const entries = [...(await p.getIndex(extra.length ? { fields: extra } : undefined))].filter((e) => !type || e.type === type);
+          const hits: any[] = [];
+          for (const entry of entries) {
+            // Packs can hold secret blocks too, and a filter must not be a way to probe them.
+            const e = extra.length ? { ...entry, system: stripSecrets(entry.system) } : entry;
+            if (where && !Object.entries(where).every(([path, wanted]) => matchesPartly(getPath(e, path), wanted))) continue;
+            const named = matches(e.name, query);
+            const text = !named && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
+            if (!named && !text) continue;
+            const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
+            hits.push({ ...ref(e), pack: p.title, text, fields: shown });
+          }
+          if (inText && journals && query) {
+            // The index has no page text, so this loads the journals themselves.
+            for (const journal of await p.getDocuments()) {
+              for (const child of journal.pages) {
+                if (!canRead(env, child)) continue;
+                const content = child.text?.content;
+                const text = excerpt(child.isOwner ? content : stripSecrets(content), query);
+                if (text || matches(child.name, query)) hits.push({ ...ref(child), journal: journal.name, pack: p.title, text });
+              }
+            }
+          }
+          return hits;
+        }),
       );
-      return page(indexes.flat(), limit);
+      // Entries named for the query are nearly always what was meant, so they come before mentions in text.
+      const hits = found.flat();
+      return page([...hits.filter((h) => !h.text), ...hits.filter((h) => h.text)], limit);
     },
 
     async add_from_compendium({ actorUuid, sourceUuids }) {
@@ -150,6 +200,7 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
         }),
       );
       const added = await actor.createEmbeddedDocuments("Item", data);
+      undo.record(`add ${added.map((i: any) => i.name).join(", ")} to ${actor.name}`, added.map(undo.created));
       return { actor: actor.name, added: added.map(ref) };
     },
 
@@ -166,6 +217,7 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
         }
         const journal = await cls.create({ name, pages: create(pages) });
         if (!journal) throw new Error("Foundry cancelled the creation.");
+        undo.record(`create journal ${journal.name}`, [undo.created(journal)]);
         return { ...ref(journal), pages: [...journal.pages].map(ref) };
       }
 
@@ -179,13 +231,23 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
       }
       const previous = overwritten.map(({ page }) => ({ ...ref(page), content: page.text.content }));
       const fresh = pages.filter((p) => !existing.has(p.name));
-      if (overwritten.length) {
-        await journal.updateEmbeddedDocuments(
-          "JournalEntryPage",
-          overwritten.map(({ page, content }) => ({ _id: page.id, text: text(content) })),
-        );
+      const originals = overwritten.map(({ page }) => ({ page, source: page.toObject() }));
+      let added: any[] = [];
+      try {
+        if (overwritten.length) {
+          await journal.updateEmbeddedDocuments(
+            "JournalEntryPage",
+            overwritten.map(({ page, content }) => ({ _id: page.id, text: text(content) })),
+          );
+        }
+        if (fresh.length) added = await journal.createEmbeddedDocuments("JournalEntryPage", create(fresh));
+      } finally {
+        // Even if the second half failed, the first can still be undone.
+        undo.record(`write in ${journal.name}`, [
+          ...originals.map(({ page, source }) => undo.updated(page, source)),
+          ...added.map(undo.created),
+        ]);
       }
-      if (fresh.length) await journal.createEmbeddedDocuments("JournalEntryPage", create(fresh));
       return { ...ref(journal), pages: [...journal.pages].map(ref), overwritten: previous };
     },
 
@@ -231,6 +293,38 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
             rolls: m.rolls.length ? m.rolls.map((r: any) => ({ formula: r.formula, total: r.total })) : undefined,
           };
         });
+    },
+
+    async set_status({ actorUuid, status, active }) {
+      const actor = await owned(env, actorUuid);
+      const known = Object.values(CONFIG.statusEffects) as any[];
+      if (!known.some((s) => s.id === status)) {
+        throw new Error(`No status "${status}". This game has: ${known.map((s) => s.id).join(", ")}`);
+      }
+      await actor.toggleStatusEffect(status, { active });
+      return { actor: actor.name, statuses: [...actor.statuses] };
+    },
+
+    get_combat() {
+      const { combat } = game;
+      if (!combat) return { active: false };
+      // Hidden combatants are sent to every client and only left out of the tracker, so leave them out here too.
+      const shown = combat.turns.filter((c: any) => c.isOwner || !c.hidden);
+      return {
+        active: true,
+        started: combat.started,
+        round: combat.round,
+        combatants: shown.map((c: any) => ({
+          name: c.name,
+          actorUuid: c.actor?.isOwner ? c.actor.uuid : undefined,
+          current: c === combat.combatant || undefined,
+          initiative: c.initiative ?? null,
+          card: c.cardString || undefined,
+          joker: c.hasJoker || undefined,
+          onHold: !!c.roundHeld || undefined,
+          defeated: c.isDefeated || undefined,
+        })),
+      };
     },
 
     list_tokens() {

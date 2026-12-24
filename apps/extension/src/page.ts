@@ -1,13 +1,20 @@
 // Runs in the page's own world, the only place Foundry's `game` object is reachable.
-import { runTool, type FoundryEnv } from "@foundryvtt-client-mcp/foundry";
+import { runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
 import { listen, post, type ToPage } from "./messages.ts";
 
-declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown;
+declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown, Hooks: unknown;
 
 // By name rather than through `window`, which would miss a global declared with `let`.
 const foundryEnv = () => {
   if (typeof game === "undefined") throw new Error("This tab is not showing a Foundry game.");
-  return { game, foundry, CONFIG, CONST, canvas: typeof canvas === "undefined" ? undefined : canvas } as FoundryEnv;
+  return {
+    game,
+    foundry,
+    CONFIG,
+    CONST,
+    canvas: typeof canvas === "undefined" ? undefined : canvas,
+    Hooks: typeof Hooks === "undefined" ? undefined : Hooks,
+  } as FoundryEnv;
 };
 
 // This script outlives the extension that injected it, so after an update or reload an older copy may still be
@@ -17,9 +24,11 @@ const page = window as unknown as Record<symbol, AbortController | undefined>;
 page[COPY]?.abort();
 const { signal } = (page[COPY] = new AbortController());
 
+const history: History = [];
+
 listen<ToPage>("to-page", async ({ id, tool, args }) => {
   try {
-    const result = await runTool(foundryEnv(), tool, args);
+    const result = await runTool(foundryEnv(), tool, args, history);
     post({ kind: "from-page", message: { type: "response", id, ok: true, result } });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

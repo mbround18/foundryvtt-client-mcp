@@ -1,6 +1,6 @@
 type Obj = Record<string, unknown>;
 
-const isPlainObject = (v: unknown): v is Obj =>
+export const isPlainObject = (v: unknown): v is Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length > 0;
 
 export function getPath(source: unknown, path: string): unknown {
@@ -35,3 +35,23 @@ export function stripSecrets<T>(value: T): T {
 }
 
 export const htmlToText = (html: string) => (parse(html).textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** Whether `value` contains `wanted`: text ignoring case, objects by the keys given, lists by any one entry. */
+export function matchesPartly(value: unknown, wanted: unknown): boolean {
+  if (Array.isArray(value) && !Array.isArray(wanted)) return value.some((v) => matchesPartly(v, wanted));
+  if (Array.isArray(wanted)) return wanted.every((w) => matchesPartly(value, w));
+  if (isPlainObject(wanted)) return Object.entries(wanted).every(([k, w]) => matchesPartly((value as Obj | undefined)?.[k], w));
+  if (typeof value === "string" && typeof wanted === "string") return value.toLowerCase() === wanted.toLowerCase();
+  return value === wanted;
+}
+
+/** The words around the first mention of `query`. Systems keep descriptions as a string or as `{ value }`. */
+export function excerpt(description: unknown, query: string): string | undefined {
+  const html = isPlainObject(description) ? description.value : description;
+  if (typeof html !== "string" || !query) return undefined;
+  const text = htmlToText(html.replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1"));
+  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return undefined;
+  const [from, to] = [Math.max(at - 80, 0), at + query.length + 120];
+  return `${from ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
+}

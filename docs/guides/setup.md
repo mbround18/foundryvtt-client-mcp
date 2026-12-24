@@ -25,14 +25,14 @@ It does not update itself: run the `curl` command again to get a newer one.
 2. Click the extension's icon, then **Allow on this site**, and accept Firefox's question. This is needed once per site.
 3. Start a new Claude session. The popup says **Connected**.
 
-Then try: *"Check my Foundry status and show me my character."*
+Then try: *"Check my Foundry status and show me my character."* More ideas are in [what to ask](using.md).
 
 ## Good to know
 
 - Claude has your permissions. If you cannot create journals, neither can it; ask your GM to allow it.
 - Hidden documents, unrevealed secret blocks and blind roll results are kept from Claude.
 - Chat, rolls and token moves are visible to the table. Tell your group you are using it.
-- Edits are live. Claude gets the old values back with each edit, so you can ask it to undo one.
+- Edits are live. Ask Claude to undo one; [what can be undone](using.md#undo).
 - Some items open a choice window in Foundry when added. Answer it in the tab within 30 seconds, or Claude reports a timeout.
 - Game content Claude reads is sent to Anthropic as part of your conversation.
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, test, vi } from "vitest";
 import { tools, type ToolName } from "@foundryvtt-client-mcp/contract";
-import { runTool } from "./index.ts";
+import { runTool, type History } from "./index.ts";
 
 const LEVELS: Record<string, number> = { NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 };
 const SECRET = '<p>Known</p><section class="secret" id="s">the duke did it</section>';
@@ -21,7 +21,9 @@ function doc(documentName: string, id: string, level: number, source: any = {}, 
       for (const [path, value] of Object.entries(changes)) {
         const keys = path.split(".");
         const last = keys.pop()!;
-        keys.reduce((at: any, k) => (at[k] ??= {}), d.source)[last] = value;
+        const at = keys.reduce((o: any, k) => (o[k] ??= {}), d.source);
+        if (last.startsWith("-=")) delete at[last.slice(2)];
+        else at[last] = value;
       }
     }),
     delete: vi.fn(async () => d),
@@ -32,9 +34,11 @@ function doc(documentName: string, id: string, level: number, source: any = {}, 
 
 let env: any;
 let docs: any[];
-const call = (tool: ToolName, args: any = {}) => runTool(env, tool, tools[tool].input.parse(args));
+let history: History;
+const call = (tool: ToolName, args: any = {}) => runTool(env, tool, tools[tool].input.parse(args), history);
 
 beforeEach(() => {
+  history = [];
   const sword = doc("Item", "sword", 2, { type: "weapon" }, { pack: "core.gear" });
   const relic = doc("Item", "relic", 2, { type: "gear" }, { pack: "gm.secrets" });
   const edge = doc("Item", "quick", 3, { type: "edge" });
@@ -180,7 +184,7 @@ test("journals: creation needs permission, and overwriting returns the old text"
   const journal = doc("JournalEntry", "lore", 3, {}, {
     pages: [old],
     updateEmbeddedDocuments: vi.fn(),
-    createEmbeddedDocuments: vi.fn(),
+    createEmbeddedDocuments: vi.fn(async (_n: string, data: any[]) => data.map((x, i) => doc("JournalEntryPage", `page${i}`, 3, x))),
   });
   docs.push(journal);
   const pages = [{ name: "Origins", content: "new" }, { name: "Allies", content: "few" }];

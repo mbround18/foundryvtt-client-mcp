@@ -1,0 +1,154 @@
+// @vitest-environment happy-dom
+import { beforeEach, expect, test, vi } from "vitest";
+import { tools, type ToolName } from "@foundryvtt-client-mcp/contract";
+import { runTool } from "./index.ts";
+
+let env: any;
+let actor: any;
+let gun: any;
+let built: any;
+let sheetMods: any[];
+let listeners: Map<string, any>;
+const call = (tool: ToolName, args: any = {}): Promise<any> => runTool(env, tool, tools[tool].input.parse(args), []);
+
+/** Does what SWADE does with suppressChat: gather, announce, then apply everything that is left in the list. */
+const roll = (hook: string) =>
+  vi.fn(async (first: any, second?: any) => {
+    const options = second ?? first;
+    expect(options.suppressChat).toBe(true);
+    const mods = [...options.additionalMods, ...sheetMods];
+    listeners.get(hook)?.({}, {}, {}, mods, options);
+    built = { applied: mods.map((m) => m.label), successes: 3, total: 13, result: "13", evaluate: vi.fn(), toMessage: vi.fn() };
+    return built;
+  });
+
+beforeEach(() => {
+  listeners = new Map();
+  sheetMods = [{ label: "Wounds", value: -1 }, { label: "In the dark", value: 2, ignore: true }];
+  const base = { isOwner: true, documentName: "Actor" };
+  gun = {
+    ...base, documentName: "Item", type: "weapon", name: "Gun", uuid: "Item.gun", isMeleeWeapon: false, traitModifiers: [{ label: "Scope", value: 1 }],
+    system: { actions: { trait: "Shooting", dmgMod: "+1" }, damage: "2d6", ap: 1, bonusDamageDie: 6 },
+    canExpendResources: vi.fn(() => true), consume: vi.fn(),
+    rollDamage: vi.fn(async (o: any) => {
+      const mods = [...o.additionalMods, ...sheetMods];
+      listeners.get("swadeRollDamage")?.({}, {}, {}, mods, o);
+      return (built = { applied: mods.map((m) => `${m.label} ${m.value}`), total: 9, result: "9", evaluate: vi.fn(), toMessage: vi.fn() });
+    }),
+  };
+  actor = {
+    ...base, name: "Red", uuid: "Actor.red", bennies: 2, statuses: new Set(["prone"]),
+    items: [{ type: "skill", id: "s1", name: "Shooting", system: { swid: "shooting" } }],
+    system: { attributes: { vigor: {} }, stats: { globalMods: { ap: [{ label: "Edge", value: 2 }] } } },
+    rollSkill: vi.fn((id: any, o: any) => roll("swadePreRollSkill")(id, o)),
+    rollAttribute: vi.fn((a: any, o: any) => roll("swadePreRollAttribute")(a, o)),
+    spendBenny: vi.fn(async () => actor.bennies > 0 && (actor.bennies--, true)),
+    toggleStatusEffect: vi.fn(),
+  };
+  gun.actor = actor;
+  env = {
+    game: { ready: true, user: { isGM: false }, system: { id: "swade", title: "SWADE" }, packs: [], combat: null },
+    foundry: { utils: { fromUuid: async (u: string) => [actor, gun].find((d) => d.uuid === u) } },
+    CONFIG: { ChatMessage: { documentClass: { getSpeaker: () => ({}) } }, statusEffects: [{ id: "prone" }, { id: "shaken" }] },
+    CONST: {},
+    Hooks: { on: (n: string, f: any) => (listeners.set(n, f), 1), off: (n: string) => listeners.delete(n) },
+  };
+});
+
+test("a skill roll applies the sheet's modifiers but not situational ones, and lists both", async () => {
+  const result = await call("roll_trait", { actorUuid: "Actor.red", trait: "shooting" });
+  expect(built.applied).toEqual(["Wounds"]);
+  expect(result).toMatchObject({
+    rolled: "Shooting", total: 13, againstTarget4: "success with 2 raise(s)",
+    modifiers: [{ label: "Wounds" }], notApplied: [{ label: "In the dark" }],
+  });
+  expect(built.toMessage).toHaveBeenCalledWith(expect.anything(), { messageMode: "public" });
+  expect(listeners.size).toBe(0);
+
+  await call("roll_trait", { actorUuid: "Actor.red", trait: "Shooting", include: ["in the dark"] });
+  expect(built.applied).toEqual(["Wounds", "In the dark"]);
+});
+
+test("an attack uses the weapon's skill, modifiers and ammunition", async () => {
+  await call("roll_trait", { actorUuid: "Actor.red", weaponUuid: "Item.gun" });
+  expect(actor.rollSkill).toHaveBeenCalledWith("s1", expect.objectContaining({ item: gun }));
+  expect(built.applied).toContain("Scope");
+  expect(gun.consume).toHaveBeenCalledTimes(1);
+
+  gun.canExpendResources.mockReturnValue(false);
+  await expect(call("roll_trait", { actorUuid: "Actor.red", weaponUuid: "Item.gun" })).rejects.toThrow("Nothing was rolled");
+  expect(actor.rollSkill).toHaveBeenCalledTimes(1);
+});
+
+test("attributes roll, and a missing skill is only tried unskilled when asked", async () => {
+  await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" });
+  expect(actor.rollAttribute).toHaveBeenCalledWith("vigor", expect.anything());
+  await expect(call("roll_trait", { actorUuid: "Actor.red", trait: "Hacking" })).rejects.toThrow("Skills: Shooting");
+  expect(actor.rollSkill).not.toHaveBeenCalled();
+  await call("roll_trait", { actorUuid: "Actor.red", trait: "Hacking", unskilled: true });
+  expect(actor.rollSkill).toHaveBeenCalledWith(null, expect.anything());
+});
+
+test("damage counts armour piercing from the sheet and the raise die", async () => {
+  expect(await call("roll_damage", { itemUuid: "Item.gun", raise: true })).toMatchObject({ total: 9, ap: 3 });
+  expect(built.applied).toEqual(["Gun +1", "Raise +1d6x", "Wounds -1"]);
+});
+
+test("a blind trait roll keeps its result from the player", async () => {
+  const result = await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor", visibility: "blind" });
+  expect(JSON.stringify(result)).not.toMatch(/13|raise/);
+});
+
+test("Savage Worlds tools refuse other systems", async () => {
+  env.game.system = { id: "dnd5e", title: "D&D" };
+  await expect(call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" })).rejects.toThrow("Use roll_dice");
+  await expect(call("spend_benny", { actorUuid: "Actor.red" })).rejects.toThrow("Savage Worlds");
+});
+
+test("bennies run out, and statuses must exist", async () => {
+  expect(await call("spend_benny", { actorUuid: "Actor.red" })).toEqual({ spent: 1, left: 1 });
+  actor.bennies = 0;
+  await expect(call("spend_benny", { actorUuid: "Actor.red" })).rejects.toThrow("no bennies left");
+  await call("set_status", { actorUuid: "Actor.red", status: "prone", active: true });
+  expect(actor.toggleStatusEffect).toHaveBeenCalledWith("prone", { active: true });
+  await expect(call("set_status", { actorUuid: "Actor.red", status: "sleepy", active: true })).rejects.toThrow("prone, shaken");
+});
+
+test("combat leaves out hidden combatants, even on their turn", async () => {
+  expect(await call("get_combat")).toEqual({ active: false });
+  const ambusher = { name: "Ambusher", hidden: true, isOwner: false };
+  const red = { name: "Red", isOwner: true, actor, initiative: 12, cardString: "Q♥" };
+  env.game.combat = { started: true, round: 2, turns: [ambusher, red], combatant: ambusher };
+  const combat = await call("get_combat");
+  expect(combat.combatants).toEqual([{ name: "Red", actorUuid: "Actor.red", initiative: 12, card: "Q♥" }]);
+  expect(JSON.stringify(combat)).not.toContain("Ambusher");
+});
+
+test("compendium search reads text and fields without exposing secrets", async () => {
+  const edge = (name: string, rank: number, description: string) => ({
+    name, uuid: name, type: "edge", system: { description, requirements: [{ type: "rank", value: rank }] },
+  });
+  const index = [
+    edge("Brawny", 0, "<p>Very @UUID[x.y]{Large} and strong</p>"),
+    edge("Large Ears", 2, "Hears well"),
+    edge("Odd", 0, '<section class="secret">secretly large</section>'),
+  ];
+  const getIndex = vi.fn(async () => index);
+  const pages = [{ name: "Cover", documentName: "JournalEntryPage", isOwner: false, uuid: "p1", testUserPermission: () => true, text: { content: "Hide behind it" } },
+    { name: "GM", documentName: "JournalEntryPage", isOwner: false, uuid: "p2", testUserPermission: () => false, text: { content: "hide this" } }];
+  env.game.packs = [
+    { collection: "e", title: "Edges", documentName: "Item", visible: true, getIndex },
+    { collection: "r", title: "Rules", documentName: "JournalEntry", visible: true, getIndex: async () => [], getDocuments: async () => [{ name: "Combat", pages }] },
+  ];
+  const names = async (args: any) => (await call("search_compendiums", args)).results.map((r: any) => r.name);
+  expect(await names({ query: "large" })).toEqual(["Large Ears"]);
+  expect(getIndex).toHaveBeenLastCalledWith(undefined);
+  expect(await names({ query: "large", inText: true })).toEqual(["Large Ears", "Brawny"]);
+  expect((await call("search_compendiums", { query: "strong", inText: true })).results[0].text).toBe("Very Large and strong");
+  expect(await names({ where: { "system.requirements": { type: "rank", value: 0 } } })).toEqual(["Brawny", "Odd"]);
+  const secret = await call("search_compendiums", { query: "odd", fields: ["system.description"] });
+  expect(JSON.stringify(secret)).not.toContain("secretly");
+  expect(await call("search_compendiums", { query: "hide", inText: true, documentName: "JournalEntry" })).toMatchObject({
+    total: 1, results: [{ name: "Cover", journal: "Combat", text: "Hide behind it" }],
+  });
+});

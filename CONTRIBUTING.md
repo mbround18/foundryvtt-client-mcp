@@ -11,7 +11,7 @@
 | `apps/extension` | Thin: `background` (socket) → `content` (relay) → `page` (Foundry's own JS world). |
 
 To add a tool, add it to `packages/contract/src/tools.ts`; the type checker then requires a handler in
-`packages/foundry/src/handlers.ts`. Bump `PROTOCOL_VERSION` if the wire messages change.
+`packages/foundry/src/handlers.ts` (Savage Worlds rules go in `swade.ts`). If it changes documents, record the change with `undo.ts`. Bump `PROTOCOL_VERSION` if the wire messages change.
 
 ## Running from source
 
@@ -53,6 +53,8 @@ really cannot work, because every user then has to update theirs.
   can see and forge those messages.
 - **Reads go through `access.ts`.** Foundry sends clients data the UI hides. Never return a document that skipped `canRead`.
 - **No "run JavaScript" tool.** Text in the game is written by other people and could steer Claude; a fixed set of tools limits the damage.
+- **Undo history lives in the page.** It holds the last 50 changes and dies with the tab. Undo refuses when a later edit would be lost.
+- **Game rules stay in the game system.** SWADE tools call the system's own roll methods, so its modifiers are never copied here.
 - **The user allows sites at runtime.** One signed build works for everyone. Firefox's permission list is the only record.
 - **One session owns the port.** Later ones connect to it as clients and one takes over when it exits. They are told apart
   from browsers by having no Origin header.
