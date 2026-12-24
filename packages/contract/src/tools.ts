@@ -28,8 +28,9 @@ const attackBy = {
   usage: z
     .string()
     .optional()
-    .describe('Way to use it, if it has several: "thrown", "twoHanded", "offhand" or an activity\'s name in D&D; "melee", "ranged" or "thrown" in Pathfinder'),
+    .describe('Way to use it, if it has several: "thrown", "twoHanded", "offhand" or an activity\'s name in D&D; "melee", "ranged", "thrown" or a spell\'s version, e.g. "2 actions", in Pathfinder'),
 };
+const level = z.number().int().min(1).max(10).optional();
 const data = z.record(z.string(), z.unknown());
 
 const read = { readOnlyHint: true, openWorldHint: false };
@@ -244,7 +245,7 @@ export const tools = {
   },
   roll_attack: {
     description:
-      "D&D 5e and Pathfinder 2e only: make an attack roll from the sheet into chat, visible to the table, against the marked target (see target_tokens). Uses up ammunition, but not spell slots. D&D does not count range, cover or conditions such as prone by itself, so set rollTwice or a modifier when one applies. Never reroll without the user asking.",
+      "D&D 5e and Pathfinder 2e only: make an attack roll from the sheet into chat, visible to the table, against the marked target (see target_tokens). Uses up ammunition. For a spell, cast it first with cast_spell. D&D does not count range, cover or conditions such as prone by itself, so set rollTwice or a modifier when one applies. Never reroll without the user asking.",
     input: z.object({
       ...attackBy,
       attackNumber: z.number().int().min(1).max(3).default(1).describe("Pathfinder: which attack this turn, for the multiple attack penalty"),
@@ -255,9 +256,39 @@ export const tools = {
   },
   roll_attack_damage: {
     description:
-      "D&D 5e and Pathfinder 2e only: roll the damage or healing of a weapon, spell or feature into chat, visible to the table, at its normal level. Set critical after a critical hit. Follow with apply_rolled_damage if the user owns the target.",
-    input: z.object({ ...attackBy, critical: z.boolean().default(false), visibility }),
+      "D&D 5e and Pathfinder 2e only: roll the damage or healing of a weapon, spell or feature into chat, visible to the table. Uses nothing up, so cast a spell first with cast_spell. A spell that only calls for a save is answered with its DC. Set critical after a critical hit. Follow with apply_rolled_damage if the user owns the target.",
+    input: z.object({
+      ...attackBy,
+      critical: z.boolean().default(false),
+      level: level.describe("Spells: the level or rank it was cast at, as cast_spell reported. Defaults to the spell's own"),
+      damageType: z.string().optional().describe('D&D: for a spell or weapon with a choice, such as Chromatic Orb, e.g. "cold"'),
+      visibility,
+    }),
     annotations: add,
+    feature: "d20-rules",
+  },
+  cast_spell: {
+    description:
+      "D&D 5e and Pathfinder 2e only: cast a spell from the sheet into chat, visible to the table. Uses up the slot, focus points or daily use, starts concentration in D&D, which ends any earlier one, and returns the save DC and the effects the spell can put on someone. Then, as the spell needs, use roll_attack, roll_attack_damage at the same level, or apply_spell_effect. Areas and summoned creatures are not placed. Only when the user asks.",
+    input: z.object({
+      actorUuid: uuid.describe("Who casts; for a creature's token, its actorUuid from list_tokens"),
+      spell: z.string().describe("Name or id of the spell on their sheet"),
+      level: level.describe("Slot level or rank, to cast it stronger than usual. Defaults to the spell's own"),
+      usage: z.string().optional().describe("Version of the spell, if it has several"),
+      visibility,
+    }),
+    annotations: overwrite,
+    feature: "d20-rules",
+  },
+  apply_spell_effect: {
+    description:
+      "D&D 5e and Pathfinder 2e only: put a cast spell's effect, such as Bless, on a creature. If the spell allows a save, only on those who failed it. Call once per target, only for actors the user owns.",
+    input: z.object({
+      targetUuid: uuid.describe("The token affected, or its actor"),
+      messageUuid: uuid.describe("messageUuid from cast_spell"),
+      effect: z.string().optional().describe("Which one, if cast_spell listed several"),
+    }),
+    annotations: overwrite,
     feature: "d20-rules",
   },
   apply_rolled_damage: {

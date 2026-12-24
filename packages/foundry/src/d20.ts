@@ -7,13 +7,32 @@ import type { recorder } from "./undo.ts";
 
 /** What a roll came to, and anything the game system says about it that this user may know. */
 export type Rolled = { rolled: string; roll: any; facts?: Record<string, unknown> };
+/** The save a spell calls for. */
+export type SavingThrow = { dc?: number; [detail: string]: unknown };
+export type Cast = {
+  name: string;
+  message: any;
+  level: number;
+  savingThrow?: SavingThrow;
+  facts?: Record<string, unknown>;
+};
 export type DamagePart = { type?: string; total: number; persistent?: boolean };
 
 /** The parts of the rules that differ between games. Each game system does its own arithmetic. */
 export type D20Rules = {
   check(actor: any, args: ToolInput<"roll_check">): Promise<Rolled>;
   attack(actor: any, args: ToolInput<"roll_attack">): Promise<Rolled>;
-  damage(actor: any, args: ToolInput<"roll_attack_damage">): Promise<Rolled & { message: any; total: number; parts: DamagePart[] }>;
+  /** Without a roll when there is only a save to make. */
+  damage(
+    actor: any,
+    args: ToolInput<"roll_attack_damage">,
+  ): Promise<(Rolled & { message: any; total: number; parts: DamagePart[] }) | { savingThrow: SavingThrow }>;
+  cast(actor: any, args: ToolInput<"cast_spell">): Promise<Cast>;
+  /** What a cast spell can put on someone. */
+  effects(message: any): Promise<any[]>;
+  applyEffect(target: any, actor: any, message: any, effect: any): Promise<unknown>;
+  /** Other actors that casting may change, because an earlier spell on them ends. */
+  affectedByCasting?(actor: any): any[];
   /** `target` is a token or an actor, `actor` the one that is hurt. */
   apply(target: any, actor: any, message: any, multiplier: number, healing?: boolean): Promise<{ next?: string } | void>;
 };
@@ -34,7 +53,7 @@ export function mustRoll<T>(roll: T | null | undefined): T {
 export function d20Handlers(
   env: FoundryEnv,
   undo: ReturnType<typeof recorder>,
-): Pick<ToolHandlers, "roll_check" | "roll_attack" | "roll_attack_damage" | "apply_rolled_damage"> {
+): Pick<ToolHandlers, "roll_check" | "roll_attack" | "roll_attack_damage" | "apply_rolled_damage" | "cast_spell" | "apply_spell_effect"> {
   const { game } = env;
 
   function rules(): D20Rules {
@@ -60,9 +79,46 @@ export function d20Handlers(
 
     async roll_attack_damage(args) {
       const system = rules();
-      const { message, total, parts, ...rolled } = await system.damage(await owned(env, args.actorUuid), args);
+      const damage = await system.damage(await owned(env, args.actorUuid), args);
+      if (!("roll" in damage)) return { rolled: "Nothing. It deals no damage and only calls for a save.", ...damage };
+      const { message, total, parts, ...rolled } = damage;
       const result = report(rolled, args.visibility);
       return { ...result, ...("result" in result ? {} : { total, parts }), messageUuid: message?.uuid };
+    },
+
+    async cast_spell(args) {
+      const system = rules();
+      const actor = await owned(env, args.actorUuid);
+      const changes = [actor, ...(system.affectedByCasting?.(actor) ?? [])].map((a) => undo.watch(a));
+      let cast;
+      try {
+        cast = await system.cast(actor, args);
+      } finally {
+        undo.record(`casting ${args.spell}`, changes.flatMap((changed) => changed()));
+      }
+      const { name, message, level, savingThrow, facts } = cast;
+      const effects = (await system.effects(message)).map((e) => e.name);
+      return { cast: name, level, savingThrow, ...facts, effects: effects.length ? effects : undefined, messageUuid: message.uuid };
+    },
+
+    async apply_spell_effect({ targetUuid, messageUuid, effect }) {
+      const system = rules();
+      const target = await owned(env, targetUuid);
+      const actor = target.documentName === "Token" ? target.actor : target;
+      const message = await readable(env, messageUuid);
+      if (message.documentName !== "ChatMessage") throw new Error("messageUuid must name a cast spell in chat.");
+      const effects = await system.effects(message);
+      if (!effects.length) throw new Error("That spell has no effect to apply. For a condition such as prone, use set_status.");
+      const chosen = effect ? effects.find((e) => sameName(e.name, effect)) : effects.length === 1 && effects[0];
+      if (!chosen) throw new Error(`Say which effect. Choose from: ${effects.map((e) => e.name).join(", ")}.`);
+
+      const changes = undo.watch(actor);
+      try {
+        await system.applyEffect(target, actor, message, chosen);
+      } finally {
+        undo.record(`${chosen.name} on ${target.name}`, changes());
+      }
+      return { target: target.name, applied: chosen.name };
     },
 
     async apply_rolled_damage({ targetUuid, messageUuid, portion, healing }) {

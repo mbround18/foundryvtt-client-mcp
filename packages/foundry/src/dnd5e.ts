@@ -6,6 +6,9 @@ type Labelled = Record<string, { label?: string; fullKey?: string }>;
 type RollArgs = Pick<ToolInput<"roll_check">, "rollTwice" | "modifiers">;
 
 const DAMAGING = ["attack", "damage", "save", "heal"];
+/** Attacks and saves need not deal damage. A weapon's own is added only when it is rolled. */
+const harmless = (activity: any) =>
+  ["attack", "save"].includes(activity.type) && !activity.damage?.parts?.length && !activity.item?.system.offersBaseDamage;
 const NO_DIALOG = { configure: false };
 
 /** D&D Fifth Edition, by way of the dnd5e system's own rolls. */
@@ -29,13 +32,17 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
     }),
   });
 
-  /** An item with an activity of one of these types, such as a sword's attack. */
-  function pick(actor: any, name: string, usage: string | undefined, types: string[]) {
+  const named = (item: any, name: string) => [item.id, item.uuid].includes(name) || sameName(item.name, name);
+
+  /** An item with an activity that `can` do this, such as a sword's attack. `otherwise` is for an item that has none. */
+  function pick(actor: any, name: string, usage: string | undefined, can: (activity: any) => boolean, otherwise: string) {
     const usable = [...actor.items]
-      .map((item: any) => ({ item, activities: [...(item.system.activities ?? [])].filter((a: any) => types.includes(a.type)) }))
+      .map((item: any) => ({ item, activities: [...(item.system.activities ?? [])].filter(can) }))
       .filter(({ activities }) => activities.length);
     const found = usable.find(({ item }) => [item.id, item.uuid].includes(name)) ?? usable.find(({ item }) => sameName(item.name, name));
     if (!found) {
+      const item = [...actor.items].find((i: any) => named(i, name));
+      if (item) throw new Error(`${item.name} ${otherwise}`);
       throw new Error(`${actor.name} has no such "${name}". Choose from: ${usable.map(({ item }) => item.name).join(", ") || "nothing"}.`);
     }
     const { item, activities } = found;
@@ -46,7 +53,55 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
       const options = [...modes.map((m) => m.value), ...activities.map((a: any) => a.name)];
       throw new Error(`${item.name} has no usage "${usage}". Choose from: ${options.join(", ")}.`);
     }
-    return { item, activity, attackMode };
+    return { item, activity, activities, attackMode };
+  }
+
+  const saveOf = ({ save, damage }: any) =>
+    save?.dc?.value ? { dc: save.dc.value, abilities: [...save.ability], onSave: damage?.parts?.length ? damage.onSave : undefined } : undefined;
+
+  /** The slot a spell takes, or nothing for cantrips and spells cast at will. The system would go ahead with one too low. */
+  function slotFor(actor: any, item: any, activity: any, level?: number) {
+    const own = item.system.level;
+    if (!activity.requiresSpellSlot || !activity.consumption.spellSlot) {
+      if (level !== undefined && level !== own) throw new Error(`${item.name} takes no spell slot, so it can't be cast at another level.`);
+      return undefined;
+    }
+    if (level !== undefined && level < own) throw new Error(`${item.name} is a level ${own} spell, so it can't be cast at level ${level}.`);
+    const slots = Object.entries(actor.system.spells as Record<string, any>)
+      .map(([key, { value, max, level: at }]) => ({ key, value: value ?? 0, max: max ?? 0, level: at ?? 0 }))
+      .filter((s) => s.level && (s.max || s.value));
+    const usual = CONFIG.DND5E.spellcasting[item.system.method]?.getSpellSlotKey(level ?? own);
+    const fits = slots.filter((s) => s.value > 0 && s.level >= own && (level === undefined ? s.key === usual || s.level === own : s.level === level));
+    const slot = fits.find((s) => s.key === usual) ?? fits[0];
+    if (!slot) {
+      const left = slots.map((s) => `level ${s.level}: ${s.value} of ${s.max}`).join(", ") || "none";
+      throw new Error(`${actor.name} has no ${level === undefined ? "" : `level ${level} `}slot left for ${item.name}. Nothing was cast. Slots left: ${left}.`);
+    }
+    return slot;
+  }
+
+  /** The activity as cast at a level, with the damage type chosen, the way the buttons on its chat card make it. */
+  function prepared(item: any, activity: any, options: object, level?: number, damageType?: string) {
+    let ready = activity;
+    const own = item.system.level;
+    if (level !== undefined && level !== own) {
+      if (item.type !== "spell" || !own) throw new Error(`${item.name} has no levels to choose from.`);
+      if (level < own) throw new Error(`${item.name} is a level ${own} spell, so it can't be cast at level ${level}.`);
+      ready = item.scaledClone(level - own).system.activities.get(activity.id);
+    }
+    if (damageType) {
+      const types: Labelled = { ...CONFIG.DND5E.damageTypes, ...CONFIG.DND5E.healingTypes };
+      const key = find(types, damageType);
+      const choices: string[][] = ready.getDamageConfig(options).rolls.map((r: any) => r.options.types ?? []);
+      const chosen = Object.fromEntries(choices.flatMap((of, i) => (key && of.includes(key) ? [[i, key]] : [])));
+      if (!Object.keys(chosen).length) {
+        throw new Error(`${item.name} can't deal "${damageType}". Choose from: ${[...new Set(choices.flat())].join(", ") || "nothing"}.`);
+      }
+      // The system rolls the type used last.
+      const last = { [activity.id]: { damageType: chosen } };
+      ready = ready.item.clone({ "flags.dnd5e.last": last }, { keepId: true }).system.activities.get(activity.id);
+    }
+    return ready;
   }
 
   return {
@@ -88,7 +143,10 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
     },
 
     async attack(actor, { attack, usage, visibility, ...args }) {
-      const { item, activity, attackMode } = pick(actor, attack, usage, ["attack"]);
+      const { item, activity, attackMode } = pick(
+        actor, attack, usage, (a) => a.type === "attack",
+        "has no attack roll. Use cast_spell or roll_attack_damage, and roll_check for any saves.",
+      );
       if (item.type === "weapon" && item.system.quantity === 0) throw new Error(`${actor.name} has no ${item.name} left. Nothing was rolled.`);
       // The system would roll without ammunition, and keeps to the last kind used even when that has run out.
       const ammunition: any[] = item.system.ammunitionOptions ?? [];
@@ -118,8 +176,15 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
       };
     },
 
-    async damage(actor, { attack, usage, critical, visibility }) {
-      const { item, activity, attackMode } = pick(actor, attack, usage, DAMAGING);
+    async damage(actor, { attack, usage, critical, level, damageType, visibility }) {
+      const picked = pick(actor, attack, usage, (a) => DAMAGING.includes(a.type), "rolls no damage or healing. If it is a spell, use cast_spell.");
+      const { item, activities, attackMode } = picked;
+      const activity = usage && !attackMode ? picked.activity : (activities.find((a) => !harmless(a)) ?? picked.activity);
+      const savingThrow = saveOf(activity);
+      if (harmless(activity)) {
+        if (savingThrow) return { savingThrow };
+        throw new Error(`${item.name} rolls no damage or healing.`);
+      }
       // Like the button on the attack's chat card, count how the last attack was made.
       const last = item.getFlag("dnd5e", `last.${activity.id}`) ?? {};
       const options = {
@@ -128,16 +193,63 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
         ability: last.ability,
         ammunition: last.ammunition ? actor.items.get(last.ammunition) : undefined,
       };
-      const rolls = mustRoll<any[]>(await activity.rollDamage(options, NO_DIALOG, { rollMode: visibility }));
-      const save = activity.save?.dc?.value;
+      const rolls = mustRoll<any[]>(await prepared(item, activity, options, level, damageType).rollDamage(options, NO_DIALOG, { rollMode: visibility }));
       return {
         rolled: `${item.name} ${activity.type === "heal" ? "healing" : "damage"}`,
         roll: { result: rolls.map((r) => r.result).join(" + ") },
         message: rolls[0].parent,
         total: rolls.reduce((sum, r) => sum + r.total, 0),
         parts: rolls.map((r) => ({ type: r.options.type, total: r.total })),
-        facts: { savingThrow: save ? { dc: save, abilities: [...activity.save.ability], onSave: activity.damage?.onSave } : undefined },
+        facts: { savingThrow },
       };
+    },
+
+    async cast(actor, { spell, level, usage, visibility }) {
+      const picked = pick(actor, spell, usage, (a) => a.item?.type === "spell", "is not a spell that can be cast.");
+      const { item, activities } = picked;
+      const activity = usage ? picked.activity : (activities.find((a) => a.consumption?.spellSlot) ?? picked.activity);
+      if (item.system.linkedActivity) throw new Error(`${item.name} comes from an item. Ask the user to use that item from the sheet.`);
+      if (activity.type === "transform") throw new Error(`${item.name} asks for a new form on screen. Ask the user to cast it from the sheet.`);
+      const slot = slotFor(actor, item, activity, level);
+
+      const ended = [...(actor.concentration?.effects ?? [])];
+      const result = await activity.use(
+        { ...(slot && { spell: { slot: slot.key } }), create: false, subsequentActions: false },
+        NO_DIALOG,
+        { rollMode: visibility },
+      );
+      const { message } = mustRoll<any>(result);
+      return {
+        name: item.name,
+        message,
+        level: slot?.level ?? item.system.level,
+        savingThrow: saveOf(activity),
+        facts: {
+          usage: activities.length > 1 ? activity.name : undefined,
+          otherUsages: activities.length > 1 ? activities.filter((a) => a !== activity).map((a) => a.name) : undefined,
+          slotsLeft: slot && actor.system.spells[slot.key].value,
+          concentrating: message.system.concentration ? true : undefined,
+          ended: ended.filter((e) => !actor.effects.get(e.id)).map((e) => e.name).join(", ") || undefined,
+        },
+      };
+    },
+
+    async effects(message) {
+      const activity = message.getAssociatedActivity?.({ scaled: true });
+      // Enchantments go on items.
+      return activity && activity.type !== "enchant" ? ((await activity.getApplicableEffects()) ?? []) : [];
+    },
+
+    async applyEffect(_target, actor, message, effect) {
+      // The chat card's own list of effects does this, and ties the effect to the caster's concentration.
+      const tray = new game.dnd5e.applications.components.EffectApplicationElement();
+      tray.chatMessage = message;
+      await tray._applyEffectToActor(effect, actor);
+    },
+
+    affectedByCasting(actor) {
+      const effects = [...(actor.concentration?.effects ?? [])].flatMap((e: any) => e.getDependents());
+      return [...new Set(effects.map((e: any) => e.parent))].filter((a: any) => a?.documentName === "Actor" && a !== actor);
     },
 
     async apply(_target, actor, message, multiplier) {

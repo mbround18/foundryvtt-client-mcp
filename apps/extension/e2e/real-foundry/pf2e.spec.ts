@@ -88,3 +88,74 @@ test("spells, healing and checks", async ({ page, run }) => {
   const healed = await run("apply_rolled_damage", { targetUuid: token, messageUuid: heal.messageUuid, healing: true });
   expect(healed.after.value).toBeGreaterThan(1);
 });
+
+test("casting takes slots and focus points, and leaves effects", async ({ page, run }) => {
+  await run("create_scene", { name: "Chapel" });
+  const { uuid: hero } = await run("create_document", { documentName: "Actor", data: { name: "Bard", type: "character" } });
+  const { uuid: friend } = await run("create_document", { documentName: "Actor", data: { name: "Friend", type: "character" } });
+  const entry = await run("create_document", {
+    documentName: "Item", parentUuid: hero,
+    data: {
+      name: "Occult", type: "spellcastingEntry",
+      system: {
+        tradition: { value: "occult" }, prepared: { value: "spontaneous" }, ability: { value: "cha" },
+        slots: { slot1: { max: 2, value: 2 }, slot3: { max: 1, value: 1 }, slot4: { max: 1, value: 1 }, slot5: { max: 1, value: 0 } },
+      },
+    },
+  });
+  for (const name of ["Bless", "Command", "Fireball", "Heal", "Haste"]) await run("add_from_compendium", { actorUuid: hero, sourceUuids: [await find(run, "Item", name)] });
+  const spells = await page.evaluate(`fromUuidSync("${hero}").itemTypes.spell.map((s) => ({ uuid: s.uuid, name: s.name }))`) as any[];
+  for (const { uuid, name } of spells) {
+    await run("update_document", { uuid, changes: { "system.location.value": entry.uuid.split(".").at(-1), "system.location.signature": name === "Fireball" } });
+  }
+  const cast = (spell: string, more = {}) => run("cast_spell", { actorUuid: hero, spell, ...more });
+
+  const bless = await cast("Bless", { visibility: "gm" });
+  expect(bless).toMatchObject({ level: 1, left: "1 rank 1 slots", effects: ["Spell Effect: Bless"] });
+  expect(await page.evaluate("game.messages.contents.at(-1).whisper.length")).toBeGreaterThan(0);
+  await run("apply_spell_effect", { targetUuid: friend, messageUuid: bless.messageUuid });
+  const onFriend = () => page.evaluate(`fromUuidSync("${friend}").itemTypes.effect.map((e) => [e.name, e.level, e.origin?.name])`);
+  expect(await onFriend()).toEqual([["Spell Effect: Bless", 1, "Bard"]]);
+  await run("undo_last_change");
+  expect(await onFriend()).toEqual([]);
+
+  expect(await cast("Command")).toMatchObject({ savingThrow: { save: "will", dc: expect.any(Number) }, left: "0 rank 1 slots" });
+  await expect(cast("Command")).rejects.toThrow(/has no rank 1 slots left/);
+  await run("undo_last_change");
+  await expect(cast("Command", { level: 3 })).rejects.toThrow(/not a signature spell/);
+  expect(await cast("Fireball", { level: 4 })).toMatchObject({ level: 4, savingThrow: { save: "reflex", basic: true } });
+  await expect(cast("Fireball", { level: 5 })).rejects.toThrow(/no rank 5 slots/);
+  await expect(cast("Fireball", { level: 2 })).rejects.toThrow(/rank 3 spell/);
+  await run("roll_attack_damage", { actorUuid: hero, attack: "Fireball", level: 4 });
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toContain("8d6");
+
+  expect(await run("roll_attack_damage", { actorUuid: hero, attack: "Command" })).toMatchObject({ savingThrow: { save: "will" } });
+  await expect(run("roll_attack_damage", { actorUuid: hero, attack: "Haste" })).rejects.toThrow(/rolls no damage/);
+  await expect(run("roll_attack", { actorUuid: hero, attack: "Fireball" })).rejects.toThrow(/no attack roll/);
+  // Heal's two-action version adds 8.
+  const heal = await cast("Heal");
+  expect(heal.usages).toEqual(expect.arrayContaining(["Heal (vs. Living)", "1 action"]));
+  await run("roll_attack_damage", { actorUuid: hero, attack: "Heal", usage: "Heal (vs. Living)" });
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toMatch(/1d8 \+ 8/);
+
+  // A prepared spell is spent on its own, and focus spells take points.
+  const make = async (name: string, spell: string, prepared: string) => {
+    const made = await run("create_document", {
+      documentName: "Item", parentUuid: hero,
+      data: { name, type: "spellcastingEntry", system: { tradition: { value: "divine" }, prepared: { value: prepared }, ability: { value: "cha" } } },
+    });
+    await run("add_from_compendium", { actorUuid: hero, sourceUuids: [await find(run, "Item", spell)] });
+    const { id, uuid } = await page.evaluate(`(({ id, uuid }) => ({ id, uuid }))(fromUuidSync("${hero}").itemTypes.spell.find((s) => s.name === "${spell}"))`) as any;
+    await run("update_document", { uuid, changes: { "system.location.value": made.uuid.split(".").at(-1) } });
+    return { entry: made.uuid, id };
+  };
+  const fear = await make("Prepared", "Fear", "prepared");
+  await expect(cast("Fear")).rejects.toThrow(/no rank 1 preparations/);
+  await run("update_document", { uuid: fear.entry, changes: { "system.slots.slot1": { max: 1, prepared: [{ id: fear.id, expended: false }] } } });
+  expect(await cast("Fear")).toMatchObject({ left: "0 rank 1 preparations" });
+  await expect(cast("Fear")).rejects.toThrow(/no rank 1 preparations/);
+  await make("Focus", "Lay on Hands", "focus");
+  await run("update_document", { uuid: hero, changes: { "system.resources.focus.value": 1 } });
+  expect(await cast("Lay on Hands")).toMatchObject({ left: "0 focus points" });
+  await expect(cast("Lay on Hands")).rejects.toThrow(/no focus points/);
+});

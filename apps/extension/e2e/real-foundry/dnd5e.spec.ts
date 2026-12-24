@@ -75,6 +75,53 @@ test("a fight with the sheet's own attacks, damage and saves", async ({ page, ru
   await expect(run("roll_attack", { actorUuid: hero.uuid, attack: "Trident" })).rejects.toThrow(/Longsword/);
 });
 
+test("spells take slots, scale, and leave their effects", async ({ page, run }) => {
+  const caster = await run("create_document", {
+    documentName: "Actor",
+    data: {
+      name: "Caster", type: "character",
+      system: {
+        abilities: { wis: { value: 16 } }, attributes: { hp: { value: 20, max: 20 }, spellcasting: "wis" },
+        spells: { spell1: { override: 4, value: 4 }, spell2: { override: 1, value: 1 }, spell3: { override: 1, value: 0 } },
+      },
+    },
+  });
+  const friend = await run("create_document", { documentName: "Actor", data: { name: "Friend", type: "character" } });
+  await add(run, caster.uuid, "Bless", "Command", "Chromatic Orb", "Fireball", "Fly", "Hold Person", "Fire Bolt");
+  const cast = (spell: string, more = {}) => run("cast_spell", { actorUuid: caster.uuid, spell, ...more });
+  const slots = (n: number) => page.evaluate(`fromUuidSync("${caster.uuid}").system.spells.spell${n}.value`);
+  const effects = (uuid: string) => page.evaluate(`fromUuidSync("${uuid}").effects.map((e) => e.name)`);
+
+  // Bless lands on a friend, tied to concentration, which the next such spell ends.
+  const bless = await cast("Bless");
+  expect(bless).toMatchObject({ level: 1, slotsLeft: 3, concentrating: true, effects: ["Bless"] });
+  await run("apply_spell_effect", { targetUuid: friend.uuid, messageUuid: bless.messageUuid });
+  expect(await effects(friend.uuid)).toEqual(["Bless"]);
+  await expect(cast("Fly")).rejects.toThrow(/level 3: 0 of 1/);
+  const hold = await cast("Hold Person", { visibility: "gm" });
+  expect(hold).toMatchObject({ level: 2, slotsLeft: 0, savingThrow: { dc: expect.any(Number), abilities: ["wis"] }, ended: expect.stringContaining("Bless") });
+  expect(await page.evaluate("game.messages.contents.at(-1).whisper.length")).toBeGreaterThan(0);
+  expect(await effects(friend.uuid)).toEqual([]);
+
+  // Undo gives back the slot, the concentration and the blessing that went with it.
+  await run("undo_last_change");
+  expect(await slots(2)).toBe(1);
+  expect(await effects(friend.uuid)).toEqual(["Bless"]);
+  expect(await effects(caster.uuid)).toEqual([expect.stringContaining("Bless")]);
+
+  expect(await cast("Fire Bolt")).toMatchObject({ level: 0 });
+  expect(await cast("Command", { level: 2 })).toMatchObject({ level: 2, savingThrow: { abilities: ["wis"] } });
+  expect(await slots(1)).toBe(3);
+  expect(await run("roll_attack_damage", { actorUuid: caster.uuid, attack: "Command" })).toMatchObject({ savingThrow: { dc: expect.any(Number) } });
+  const orb = await run("roll_attack_damage", { actorUuid: caster.uuid, attack: "Chromatic Orb", level: 3, damageType: "cold" });
+  expect(orb.parts).toEqual([{ type: "cold", total: orb.total }]);
+  const formula = await page.evaluate("game.messages.contents.at(-1).rolls[0].formula");
+  expect(formula).toContain("5d8");
+  await expect(run("roll_attack_damage", { actorUuid: caster.uuid, attack: "Chromatic Orb", damageType: "radiant" })).rejects.toThrow(/acid.*cold/);
+  await expect(run("roll_attack", { actorUuid: caster.uuid, attack: "Fireball" })).rejects.toThrow(/Fireball has no attack roll/);
+  await expect(run("roll_attack_damage", { actorUuid: caster.uuid, attack: "Fly" })).rejects.toThrow(/Fly rolls no damage/);
+});
+
 test("checks, saves and death saves", async ({ page, run }) => {
   const { uuid } = await run("create_document", {
     documentName: "Actor",

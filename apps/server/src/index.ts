@@ -13,7 +13,7 @@ Call foundry_status first to learn the game system and the user's character.
 Build characters from compendium entries (search_compendiums, then add_from_compendium) and check describe_type before writing system data by hand.
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
 In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.
-In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damage and apply_rolled_damage the same way.
+In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damage and apply_rolled_damage the same way, and cast_spell before rolling for a spell.
 To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens. list_tokens tells apart tokens that share a name.
 Some tools appear only when the open game has the system or module they need, such as roll_attack or import_map.
 If an edit turns out wrong, undo_last_change puts it back.

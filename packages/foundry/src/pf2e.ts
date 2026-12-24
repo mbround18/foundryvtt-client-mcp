@@ -7,16 +7,16 @@ const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}
 const outcomeOf = (roll: any) => DEGREES[roll.degreeOfSuccess ?? -1];
 
 /** Pathfinder Second Edition, by way of the pf2e system's own rolls. */
-export function pf2e({ game, Hooks }: FoundryEnv): D20Rules {
+export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
   /** Strikes have no option to skip their window. They read it from the click, where Shift means "not my usual setting". */
   const click = (kind: "Check" | "Damage") => ({ ctrlKey: false, metaKey: false, shiftKey: !!game.user.settings[`show${kind}Dialogs`] });
 
   /** Nor can they be told who may see the roll, so that is set on the message as it is made. */
-  async function posting<T>(visibility: string, roll: () => Promise<T>) {
+  async function posting<T>(visibility: string, roll: () => Promise<T>, ours = (m: any): boolean => m.rolls.length > 0) {
     let message: any;
-    const before = Hooks.on("preCreateChatMessage", (m: any) => void (m.rolls.length && m.applyMode(visibility)));
+    const before = Hooks.on("preCreateChatMessage", (m: any) => void (ours(m) && m.applyMode(visibility)));
     const after = Hooks.on("createChatMessage", (m: any, _options: unknown, userId: string) => {
-      if (userId === game.user.id && m.rolls.length) message = m;
+      if (userId === game.user.id && ours(m)) message = m;
     });
     try {
       const result = await roll();
@@ -36,9 +36,58 @@ export function pf2e({ game, Hooks }: FoundryEnv): D20Rules {
     }),
   });
 
+  const versions = (spell: any): any[] => spell.overlays?.overrideVariants ?? [];
+  const versionName = (spell: any, v: any) => (v.name === spell.name ? `${v.system.time.value} action${v.system.time.value === "1" ? "" : "s"}` : v.name);
+
+  /** Some spells differ by the actions spent on them, such as Heal. */
+  function version(spell: any, usage: string) {
+    const found = versions(spell).find((v) => sameName(versionName(spell, v), usage) || v.system.time.value === usage.replace(/ actions?$/i, ""));
+    if (!found) throw new Error(`${spell.name} has no usage "${usage}". Choose from: ${versions(spell).map((v) => versionName(spell, v)).join(", ") || "none, so leave it out"}.`);
+    return found;
+  }
+
+  /** The rank a spell is cast at. The sheet offers the same ones, though the system would take any. */
+  function rankOf(spell: any, level = spell.rank) {
+    if (level === spell.rank) return level;
+    const { name, baseRank, rank, spellcasting } = spell;
+    if (level < baseRank) throw new Error(`${name} is a rank ${baseRank} spell, so it can't be cast at rank ${level}.`);
+    if (spell.isCantrip || spell.isFocusSpell || spellcasting.isInnate) throw new Error(`${name} is always cast at rank ${rank}.`);
+    if (spellcasting.isSpontaneous && !spell.system.location.signature) {
+      throw new Error(`${name} is not a signature spell, so it is always cast at rank ${rank}.`);
+    }
+    return level;
+  }
+
+  const atRank = (spell: any, castRank: number) => spell.loadVariant({ castRank }) ?? spell;
+
+  /** What casting uses up, counted beforehand because the system only shows a notice on screen when there is none left. */
+  function cost(spell: any, rank: number): { needs: number; what: string; left: () => number } | undefined {
+    const { actor, spellcasting: entry } = spell;
+    const original = spell.original ?? spell;
+    const points = spell.system.cast.focusPoints;
+    if (points > 0) return { needs: points, what: "focus points", left: () => actor.system.resources.focus?.value ?? 0 };
+    if (spell.atWill || entry.isRitual || spell.isFocusSpell) return undefined;
+    if (entry.isPrepared && !entry.isFlexible) {
+      const left = () => (entry.system.slots?.[`slot${rank}`]?.prepared ?? []).filter((p: any) => p.id === original.id && !p.expended).length;
+      return { needs: 1, what: `rank ${rank} preparations`, left };
+    }
+    if (entry.isInnate) return { needs: 1, what: "uses today", left: () => original.system.location.uses?.value ?? 0 };
+    return { needs: 1, what: `rank ${rank} slots`, left: () => entry.system.slots?.[`slot${rank}`]?.value ?? 0 };
+  }
+
+  function mustHaveEntry(actor: any, spell: any, label: string) {
+    if (spell.spellcasting?.statistic) return;
+    throw new Error(`${label} is not in a spellcasting entry. Set its system.location.value to the id of one of ${actor.name}'s.`);
+  }
+
+  const saveOf = (spell: any) => {
+    const save = spell?.system.defense?.save;
+    return save ? { dc: spell.spellcasting?.statistic?.dc.value, save: save.statistic, basic: save.basic } : undefined;
+  };
+
   /** A strike from the actor's sheet, or one of its spells. */
-  function pick(actor: any, name: string, usage?: string): { strike?: any; spell?: any; label: string } {
-    const strikes = ((actor.system.actions ?? []) as any[]).filter((a) => a.type === "strike");
+  function pick(actor: any, name: string, usage?: string, withStrikes = true): { strike?: any; spell?: any; label: string } {
+    const strikes = ((withStrikes && actor.system.actions) || []).filter((a: any) => a.type === "strike") as any[];
     const spells: any[] = actor.itemTypes.spell ?? [];
     const byId = (item: any) => [item?.id, item?.uuid].includes(name);
     const strike = strikes.find((s) => byId(s.item)) ?? strikes.find((s) => sameName(s.label, name) || s.slug === slugOf(name));
@@ -50,9 +99,9 @@ export function pf2e({ game, Hooks }: FoundryEnv): D20Rules {
       return { strike: chosen, label: strike.label };
     }
     const spell = spells.find(byId) ?? spells.find((s) => sameName(s.name, name));
-    if (spell) return { spell, label: spell.name };
+    if (spell) return { spell: usage ? version(spell, usage) : spell, label: spell.name };
     const names = [...strikes.map((s) => s.label), ...spells.map((s) => s.name)];
-    throw new Error(`${actor.name} has no strike or spell "${name}". Choose from: ${names.join(", ") || "nothing"}.`);
+    throw new Error(`${actor.name} has no ${withStrikes ? "strike or " : ""}spell "${name}". Choose from: ${names.join(", ") || "nothing"}.`);
   }
 
   return {
@@ -82,7 +131,7 @@ export function pf2e({ game, Hooks }: FoundryEnv): D20Rules {
     async attack(actor, { attack, usage, attackNumber, visibility, ...args }) {
       const { strike, spell, label } = pick(actor, attack, usage);
       if (strike?.ready === false) throw new Error(`${label} is not in hand. Nothing was rolled.`);
-      if (spell && !spell.isAttack) throw new Error(`${label} has no attack roll. Use roll_attack_damage, and roll_check for the targets' saves.`);
+      if (spell && !spell.isAttack) throw new Error(`${label} has no attack roll. Use cast_spell or roll_attack_damage, and roll_check for the targets' saves.`);
       const options = extras(args);
       const { roll } = await posting(visibility, () =>
         strike
@@ -99,25 +148,91 @@ export function pf2e({ game, Hooks }: FoundryEnv): D20Rules {
       };
     },
 
-    async damage(actor, { attack, usage, critical, visibility }) {
-      const { strike, spell, label } = pick(actor, attack, usage);
-      if (spell && critical) throw new Error("Spell damage is rolled once. Apply it with portion \"double\" for a critical hit or a critically failed save.");
-      if (spell && !spell.spellcasting?.statistic) {
-        throw new Error(`${label} is not in a spellcasting entry. Set its system.location.value to the id of one of ${actor.name}'s.`);
+    async damage(actor, { attack, usage, critical, level, damageType, visibility }) {
+      const { strike, spell: picked, label } = pick(actor, attack, usage);
+      if (damageType) throw new Error(`Pathfinder sets the damage type on the weapon or spell itself, so leave damageType out. Nothing was rolled.`);
+      if (strike && level) throw new Error(`${label} is not a spell, so it has no level.`);
+      if (picked) mustHaveEntry(actor, picked, label);
+      const spell = picked && atRank(picked, rankOf(picked, level));
+      const savingThrow = saveOf(spell);
+      if (spell && !Object.keys(spell.system.damage).length) {
+        if (savingThrow) return { savingThrow };
+        throw new Error(`${label} rolls no damage or healing. Use cast_spell.`);
       }
+      if (spell && critical) throw new Error("Spell damage is rolled once. Apply it with portion \"double\" for a critical hit or a critically failed save.");
       const { roll, message } = await posting(visibility, () =>
         strike ? strike[critical ? "critical" : "damage"]({ event: click("Damage") }) : spell.rollDamage(click("Damage")),
       );
       const { total, instances } = mustRoll<any>(roll);
-      const save = spell?.system.defense?.save;
       return {
         rolled: `${label} ${critical ? "critical damage" : "damage"}`,
         roll,
         message,
         total,
         parts: instances.map((i: any) => ({ type: i.type, total: i.total, persistent: i.persistent || undefined })),
-        facts: { savingThrow: save ? { dc: spell.spellcasting?.statistic?.dc.value, save: save.statistic, basic: save.basic } : undefined },
+        facts: { savingThrow },
       };
+    },
+
+    async cast(actor, { spell: name, level, usage, visibility }) {
+      const { spell, label } = pick(actor, name, usage, false);
+      mustHaveEntry(actor, spell, label);
+      const rank = rankOf(spell, level);
+      const price = cost(spell, rank);
+      if (price && price.left() < price.needs) {
+        throw new Error(`${actor.name} has ${price.left() || "no"} ${price.what} left for ${label}, and needs ${price.needs}. Nothing was cast.`);
+      }
+      const { message } = await posting(
+        visibility,
+        () => spell.spellcasting.cast(spell, { rank, messageMode: visibility }),
+        (m) => m.flags.pf2e?.origin?.type === "spell",
+      );
+      mustRoll(message);
+      const cast = atRank(spell, rank);
+      return {
+        name: label,
+        message,
+        level: rank,
+        savingThrow: saveOf(cast),
+        facts: {
+          left: price && `${price.left()} ${price.what}`,
+          sustained: cast.system.duration?.sustained || undefined,
+          usages: !usage && versions(spell).length ? versions(spell).map((v) => versionName(spell, v)) : undefined,
+        },
+      };
+    },
+
+    /** Pathfinder links them in the spell's text, for the GM to drag onto a token. */
+    async effects(message) {
+      const text: string = message.item?.type === "spell" ? message.item.system.description.value : "";
+      const uuids = new Set([...text.matchAll(/@UUID\[([^\]]+)\]/g)].map(([, uuid]) => uuid!));
+      const linked = await Promise.all([...uuids].map((uuid) => foundry.utils.fromUuid(uuid)));
+      return linked.filter((doc: any) => doc?.type === "effect");
+    },
+
+    /** Fills in what the system does when the link is dragged. */
+    async applyEffect(target, actor, message, effect) {
+      const source = effect.toObject();
+      if (source.system.rules.some((r: any) => r.key === "ChoiceSet")) {
+        throw new Error(`${effect.name} asks for a choice on screen. Ask the user to drag it from the chat card onto ${target.name}.`);
+      }
+      delete source._id;
+      const { item: spell, actor: caster, token } = message;
+      const origin = message.flags.pf2e.origin;
+      source._stats.compendiumSource = effect.uuid;
+      source.system.level.value = origin?.castRank ?? spell.rank;
+      source.system.context = {
+        origin: {
+          actor: caster.uuid,
+          token: token?.uuid ?? null,
+          item: spell.uuid,
+          spellcasting: { attribute: { type: spell.attribute, mod: spell.spellcasting?.statistic?.attributeModifier?.value ?? 0 }, tradition: spell.spellcasting?.tradition ?? null },
+          rollOptions: origin?.rollOptions ?? [],
+        },
+        target: { actor: actor.uuid, token: target.documentName === "Token" ? target.uuid : null },
+        roll: null,
+      };
+      await actor.createEmbeddedDocuments("Item", [source]);
     },
 
     /** Follows the damage buttons on the system's chat card, which only work on tokens selected by hand. */

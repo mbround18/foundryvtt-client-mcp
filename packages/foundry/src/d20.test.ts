@@ -120,3 +120,54 @@ test("Pathfinder takes the named strike and variant, and hides results the GM ke
   await expect(call("roll_attack", { ...args, modifiers: [{ label: "Bless", value: "1d4" }] })).rejects.toThrow("whole numbers");
   await expect(call("roll_attack", { ...args, usage: "ranged" })).rejects.toThrow("no ranged attack");
 });
+
+/** A level 1 spell on a hero with one level 1 slot, one level 2 slot and no level 3 slots left. */
+function spell(activity: any) {
+  dnd5e();
+  const item: any = { id: "s", uuid: "Actor.a.Item.s", name: "Orb", type: "spell", getFlag: () => undefined, system: { level: 1, method: "spell" } };
+  const cast = { id: "cast", name: "Cast", item, requiresSpellSlot: true, consumption: { spellSlot: true }, ...activity };
+  cast.use = vi.fn(async () => ({ message }));
+  item.system.activities = new Map([["cast", cast]]);
+  item.system.activities[Symbol.iterator] = () => [cast][Symbol.iterator]();
+  item.clone = vi.fn(() => item);
+  item.scaledClone = vi.fn(() => item);
+  actor.items.push(item);
+  actor.system.spells = { spell1: { value: 1, max: 4, level: 1 }, spell2: { value: 1, max: 2, level: 2 }, spell3: { value: 0, max: 1, level: 3 } };
+  env.CONFIG.DND5E.spellcasting = { spell: { getSpellSlotKey: (n: number) => `spell${n}` } };
+  env.CONFIG.DND5E.damageTypes = { acid: { label: "Acid" }, cold: { label: "Cold" } };
+  return { item, cast };
+}
+
+test("a spell takes a slot it fits, and nothing is cast without one", async () => {
+  const { cast } = spell({ type: "utility" });
+  const at = (level?: number) => call("cast_spell", { actorUuid: "Actor.a", spell: "orb", level });
+  expect(await at()).toMatchObject({ cast: "Orb", level: 1, messageUuid: "ChatMessage.m" });
+  expect(await at(2)).toMatchObject({ level: 2 });
+  expect(cast.use.mock.calls.map(([usage]: any[]) => usage.spell.slot)).toEqual(["spell1", "spell2"]);
+  await expect(at(3)).rejects.toThrow("no level 3 slot left for Orb. Nothing was cast. Slots left: level 1: 1 of 4, level 2: 1 of 2, level 3: 0 of 1");
+  actor.items.at(-1).system.level = 2;
+  await expect(at(1)).rejects.toThrow("can't be cast at level 1");
+  cast.requiresSpellSlot = false;
+  await expect(at(3)).rejects.toThrow("takes no spell slot");
+  await expect(call("cast_spell", { actorUuid: "Actor.a", spell: "Longsword" })).rejects.toThrow("is not a spell");
+  expect(cast.use).toHaveBeenCalledTimes(2);
+});
+
+test("damage takes the level and type asked for, and names the types there are", async () => {
+  const { item, cast } = spell({ type: "attack", damage: { parts: [{}] } });
+  cast.getDamageConfig = () => ({ rolls: [{ options: { types: ["acid", "cold"] } }] });
+  cast.rollDamage = vi.fn(async () => [{ result: "9", total: 9, options: { type: "cold" }, parent: message }]);
+  const orb = { actorUuid: "Actor.a", attack: "Orb", level: 3 };
+  expect(await call("roll_attack_damage", { ...orb, damageType: "Cold" })).toMatchObject({ total: 9, parts: [{ type: "cold" }] });
+  expect(item.scaledClone).toHaveBeenCalledWith(2);
+  expect(item.clone).toHaveBeenCalledWith({ "flags.dnd5e.last": { cast: { damageType: { 0: "cold" } } } }, { keepId: true });
+  await expect(call("roll_attack_damage", { ...orb, damageType: "fire" })).rejects.toThrow("Choose from: acid, cold");
+});
+
+test("a spell without the roll asked for says so, and gives its save", async () => {
+  const { cast } = spell({ type: "save", damage: { parts: [] }, save: { dc: { value: 15 }, ability: new Set(["wis"]) } });
+  await expect(call("roll_attack", { actorUuid: "Actor.a", attack: "Orb" })).rejects.toThrow("Orb has no attack roll");
+  expect(await call("roll_attack_damage", { actorUuid: "Actor.a", attack: "Orb" })).toMatchObject({ savingThrow: { dc: 15, abilities: ["wis"] } });
+  cast.type = "utility";
+  await expect(call("roll_attack_damage", { actorUuid: "Actor.a", attack: "Orb" })).rejects.toThrow("Orb rolls no damage or healing");
+});

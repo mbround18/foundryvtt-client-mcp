@@ -37,14 +37,18 @@ To reroll with a benny, click the reroll button on the chat card.
 
 - *"Attack the bandit with my longsword, two-handed, with advantage."*
 - *"Roll the damage and apply it."*
-- *"Fireball: roll the damage, then save for each goblin and apply half to those who make it."*
+- *"Cast Fireball with a 4th-level slot, roll a save for each goblin, and apply half to those who make it."*
+- *"Cast Bless on Mara and Aldous."*
+- *"Chromatic Orb at the ogre, cold damage."*
 - *"Make a Stealth check against DC 15."*
 - *"Roll my death save."*
 
 You can apply damage only to creatures you own, so as a player, leave that to the GM. The game counts resistances and temporary
 hit points. A few things are left to you:
 
-- Rolling a spell doesn't use up its slot, and its damage is rolled at the spell's normal level.
+- Casting uses up the slot, focus points or daily use, and in D&D starts concentration. Spell areas and summoned creatures aren't
+  placed on the map.
+- In Pathfinder, a spell effect that asks you to choose something has to be dragged from the chat card onto the token.
 - D&D doesn't count conditions, range or cover by itself, so tell Claude when you have advantage or a penalty.
 - In Pathfinder, say if it's your second or third attack this turn. Characters at 0 hit points aren't marked as dying until you ask.
 

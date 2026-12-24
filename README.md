@@ -75,6 +75,7 @@ The [setup guide](docs/guides/setup.md) has more detail and troubleshooting.
 | Skill, attack and damage rolls from the sheet | | ✓ | ✓ |
 | Saving throws, death saves and recovery checks | | ✓ | |
 | Damage applied with resistances, and healing | | ✓ | |
+| Spells cast with slots, upcasting and their effects | | ✓ | |
 | Wounds, Shaken and soak rolls from damage | | | ✓ |
 | Bennies and weapon reloads | | | ✓ |
 
