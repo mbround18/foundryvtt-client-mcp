@@ -158,7 +158,7 @@ export const tools = {
   },
   roll_trait: {
     description:
-      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the target the user has marked. Uses ammunition. Never reroll without the user asking.",
+      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the target the user has marked. Uses ammunition if the game tracks it. Never reroll without the user asking.",
     input: z.object({
       actorUuid: uuid,
       trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the weapon\'s skill'),

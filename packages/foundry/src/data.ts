@@ -53,6 +53,7 @@ export function excerpt(description: unknown, query: string): string | undefined
     html
       .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1") // @UUID[...]{Name}
       .replace(/&(?:amp;)?reference\[([^\]\s]*)[^\]]*\]/gi, "$1") // &Reference[prone apply=false]
+      .replace(/@Embed\[[^\]]*\]|\[\[lookup [^\]]*\]\]/gi, "")
       .replace(/<\/(p|h\d|li|td|div)>/g, "$& "),
   );
   const at = text.toLowerCase().indexOf(query.toLowerCase());

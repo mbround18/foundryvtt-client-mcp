@@ -7,6 +7,14 @@ type Visibility = ToolInput<"roll_trait">["visibility"];
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
+/** A modifier as roll formula text. Sheets hold numbers, "+1", "1" and "@str" alike, so the sign may need adding. */
+function asFormula({ label, value }: Modifier): string {
+  const text = String(value).trim();
+  if (!text) return "";
+  if (text.startsWith("@")) return `+${text}`;
+  return `${/^[+-]/.test(text) ? "" : "+"}${text}[${label}]`;
+}
+
 /** Savage Worlds rolls. The system works out wounds, status, range and cover, so nothing here repeats its rules. */
 export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" | "roll_damage" | "spend_benny"> {
   const { game, CONFIG, Hooks } = env;
@@ -18,21 +26,32 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
   }
 
   /**
-   * SWADE normally opens a dialog and waits for a click. `suppressChat` skips it, but then also applies the
-   * situational modifiers the dialog leaves unticked, so they are taken out as the system announces the roll.
+   * SWADE normally opens a dialog and waits for a click. `suppressChat` skips it, but then applies the situational
+   * modifiers the dialog leaves unticked, and joins them on without a "+", which makes Foundry 14 drop the dice.
+   * So the modifiers are taken over as the system announces the roll, and added the way its dialog does.
    */
-  async function build(hook: string, include: string[], roll: (options: any) => Promise<any>, additionalMods: Modifier[]) {
+  async function build(actor: any, hook: string, include: string[], roll: (options: any) => Promise<any>, additionalMods: Modifier[]) {
     let all: Modifier[] = [];
+    let base: any;
     const listener = (...args: any[]) => {
+      base = args[2];
       const live = args[3] as Modifier[];
       all = live.map((m) => ({ ...m, ignore: !!m.ignore && !include.some((label) => same(m.label, label)) }));
-      live.splice(0, live.length, ...all.filter((m) => !m.ignore));
+      live.length = 0;
     };
     const id = Hooks.on(hook, listener);
     try {
-      const built = await roll({ suppressChat: true, additionalMods });
-      if (!built) throw new Error("The game system or a module cancelled the roll.");
-      built.modifiers = all; // Lost by suppressChat; the chat card lists them, and bennies need them.
+      if (!(await roll({ suppressChat: true, additionalMods })) || !base) {
+        throw new Error("The game system or a module cancelled the roll.");
+      }
+      const Roll = base.constructor;
+      const formula = base.formula + all.filter((m) => !m.ignore).map(asFormula).join("");
+      const { terms } = new Roll(formula, actor.getRollData(false));
+      terms.splice(0, base.terms.length, ...base.terms); // The originals know which die is the wild die.
+      const built = Roll.fromTerms(terms);
+      built.modifiers = all; // The chat card lists them, and rerolls with a benny need them.
+      if (hook === "swadeRollDamage") built.acing = true;
+      built.setRerollable(base.isRerollable);
       return { built, all };
     } finally {
       Hooks.off(hook, id);
@@ -74,8 +93,8 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
 
       const mods: Modifier[] = [...modifiers, ...(weapon?.traitModifiers ?? [])];
       const { built, all } = attribute && !skill
-        ? await build("swadePreRollAttribute", include, (o) => actor.rollAttribute(attribute, o), mods)
-        : await build("swadePreRollSkill", include, (o) => actor.rollSkill(skill?.id ?? null, { ...o, item: weapon }), mods);
+        ? await build(actor, "swadePreRollAttribute", include, (o) => actor.rollAttribute(attribute, o), mods)
+        : await build(actor, "swadePreRollSkill", include, (o) => actor.rollSkill(skill?.id ?? null, { ...o, item: weapon }), mods);
       const title = skill?.name ?? (attribute ? attribute[0]!.toUpperCase() + attribute.slice(1) : `${name} (unskilled)`);
       const { hidden, report } = await post(built, all, weapon ? `${title}: ${weapon.name}` : title, actor, visibility);
       if (weapon && !weapon.isMeleeWeapon) await weapon.consume();
@@ -97,7 +116,7 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
       if (system.actions?.dmgMod) mods.push({ label: item.name, value: system.actions.dmgMod });
       if (raise) mods.push({ label: "Raise", value: `+${system.bonusDamageDice ?? 1}d${system.bonusDamageDie ?? 6}x` });
 
-      const { built, all } = await build("swadeRollDamage", include, (o) => item.rollDamage(o), mods);
+      const { built, all } = await build(actor, "swadeRollDamage", include, (o) => item.rollDamage(o), mods);
       const extraAp = (actor.system.stats?.globalMods?.ap ?? []).reduce((sum: number, m: Modifier) => sum + Number(m.value), 0);
       built.ap = Number(system.ap ?? 0) + extraAp;
       built.isHeavyWeapon = !!system.isHeavyWeapon;

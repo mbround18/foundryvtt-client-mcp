@@ -11,15 +11,48 @@ let sheetMods: any[];
 let listeners: Map<string, any>;
 const call = (tool: ToolName, args: any = {}): Promise<any> => runTool(env, tool, tools[tool].input.parse(args), []);
 
-/** Does what SWADE does with suppressChat: gather, announce, then apply everything that is left in the list. */
-const roll = (hook: string) =>
-  vi.fn(async (first: any, second?: any) => {
-    const options = second ?? first;
+/** Reads formulas like Foundry 14: a leading "+" is dropped, and of two values without a sign between them the first is lost. */
+class FakeRoll {
+  static fromTerms(terms: string[], options = {}) {
+    return Object.assign(new FakeRoll("", {}, options), { terms });
+  }
+  terms: string[];
+  applied: string[] = [];
+  acing = false;
+  isRerollable = true;
+  toMessage = vi.fn();
+  constructor(formula: string, _data = {}, public options: any = {}) {
+    this.terms = formula.replace(/\[[^\]]*\]/g, "").match(/[+-]|[^+-]+/g) ?? [];
+    if (this.terms[0] === "+") this.terms.shift();
+  }
+  set modifiers(mods: any[]) {
+    built = this;
+    this.applied = mods.filter((m) => !m.ignore).map((m) => m.label);
+  }
+  setRerollable() {}
+  get formula() { return this.terms.join(""); }
+  get total() {
+    let total = 0;
+    let sign = "";
+    for (const term of this.terms) {
+      if (/^[+-]$/.test(term)) sign = term;
+      else (total = sign ? total + Number(sign + parseInt(term)) : parseInt(term)), (sign = "");
+    }
+    return total;
+  }
+  get result() { return this.terms.join(" "); }
+  get successes() { return Math.floor((this.total - 4) / 4) + 1; }
+  async evaluate() {}
+}
+
+/** Does what SWADE does with suppressChat: gather, announce, then join on whatever is left in the list. */
+const roll = (hook: string, dice: string) =>
+  vi.fn(async (options: any) => {
     expect(options.suppressChat).toBe(true);
+    const base = new FakeRoll(dice);
     const mods = [...options.additionalMods, ...sheetMods];
-    listeners.get(hook)?.({}, {}, {}, mods, options);
-    built = { applied: mods.map((m) => m.label), successes: 3, total: 13, result: "13", evaluate: vi.fn(), toMessage: vi.fn() };
-    return built;
+    listeners.get(hook)?.({}, {}, base, mods, options);
+    return FakeRoll.fromTerms([...base.terms, ...new FakeRoll(mods.map((m) => m.value).join("")).terms]);
   });
 
 beforeEach(() => {
@@ -27,21 +60,18 @@ beforeEach(() => {
   sheetMods = [{ label: "Wounds", value: -1 }, { label: "In the dark", value: 2, ignore: true }];
   const base = { isOwner: true, documentName: "Actor" };
   gun = {
-    ...base, documentName: "Item", type: "weapon", name: "Gun", uuid: "Item.gun", isMeleeWeapon: false, traitModifiers: [{ label: "Scope", value: 1 }],
-    system: { actions: { trait: "Shooting", dmgMod: "+1" }, damage: "2d6", ap: 1, bonusDamageDie: 6 },
+    ...base, documentName: "Item", type: "weapon", name: "Gun", uuid: "Item.gun", isMeleeWeapon: false, traitModifiers: [{ label: "Scope", value: "1" }],
+    system: { actions: { trait: "Shooting", dmgMod: "1" }, damage: "2d6", ap: 1, bonusDamageDie: 6 },
     canExpendResources: vi.fn(() => true), consume: vi.fn(),
-    rollDamage: vi.fn(async (o: any) => {
-      const mods = [...o.additionalMods, ...sheetMods];
-      listeners.get("swadeRollDamage")?.({}, {}, {}, mods, o);
-      return (built = { applied: mods.map((m) => `${m.label} ${m.value}`), total: 9, result: "9", evaluate: vi.fn(), toMessage: vi.fn() });
-    }),
+    rollDamage: roll("swadeRollDamage", "8"),
   };
   actor = {
     ...base, name: "Red", uuid: "Actor.red", bennies: 2, statuses: new Set(["prone"]),
     items: [{ type: "skill", id: "s1", name: "Shooting", system: { swid: "shooting" } }],
     system: { attributes: { vigor: {} }, stats: { globalMods: { ap: [{ label: "Edge", value: 2 }] } } },
-    rollSkill: vi.fn((id: any, o: any) => roll("swadePreRollSkill")(id, o)),
-    rollAttribute: vi.fn((a: any, o: any) => roll("swadePreRollAttribute")(a, o)),
+    rollSkill: vi.fn((id: any, o: any) => roll("swadePreRollSkill", "13")(o)),
+    rollAttribute: vi.fn((a: any, o: any) => roll("swadePreRollAttribute", "13")(o)),
+    getRollData: () => ({}),
     spendBenny: vi.fn(async () => actor.bennies > 0 && (actor.bennies--, true)),
     toggleStatusEffect: vi.fn(),
   };
@@ -59,7 +89,7 @@ test("a skill roll applies the sheet's modifiers but not situational ones, and l
   const result = await call("roll_trait", { actorUuid: "Actor.red", trait: "shooting" });
   expect(built.applied).toEqual(["Wounds"]);
   expect(result).toMatchObject({
-    rolled: "Shooting", total: 13, againstTarget4: "success with 2 raise(s)",
+    rolled: "Shooting", total: 12, dice: "13 - 1", againstTarget4: "success with 2 raise(s)",
     modifiers: [{ label: "Wounds" }], notApplied: [{ label: "In the dark" }],
   });
   expect(built.toMessage).toHaveBeenCalledWith(expect.anything(), { messageMode: "public" });
@@ -73,6 +103,7 @@ test("an attack uses the weapon's skill, modifiers and ammunition", async () => 
   await call("roll_trait", { actorUuid: "Actor.red", weaponUuid: "Item.gun" });
   expect(actor.rollSkill).toHaveBeenCalledWith("s1", expect.objectContaining({ item: gun }));
   expect(built.applied).toContain("Scope");
+  expect(built.total).toBe(13);
   expect(gun.consume).toHaveBeenCalledTimes(1);
 
   gun.canExpendResources.mockReturnValue(false);
@@ -90,13 +121,14 @@ test("attributes roll, and a missing skill is only tried unskilled when asked", 
 });
 
 test("damage counts armour piercing from the sheet and the raise die", async () => {
-  expect(await call("roll_damage", { itemUuid: "Item.gun", raise: true })).toMatchObject({ total: 9, ap: 3 });
-  expect(built.applied).toEqual(["Gun +1", "Raise +1d6x", "Wounds -1"]);
+  expect(await call("roll_damage", { itemUuid: "Item.gun", raise: true })).toMatchObject({ total: 9, dice: "8 + 1 + 1d6x - 1", ap: 3 });
+  expect(built.applied).toEqual(["Gun", "Raise", "Wounds"]);
+  expect(built.acing).toBe(true);
 });
 
 test("a blind trait roll keeps its result from the player", async () => {
   const result = await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor", visibility: "blind" });
-  expect(JSON.stringify(result)).not.toMatch(/13|raise/);
+  expect(JSON.stringify(result)).not.toMatch(/1[23]|raise/);
 });
 
 test("Savage Worlds tools refuse other systems", async () => {
