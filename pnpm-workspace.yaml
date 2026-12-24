@@ -14,5 +14,12 @@ trustPolicy: no-downgrade
 # web-ext picks a fixed version itself.
 overrides:
   "css-what@<8.1.0": ^8.1.0
+  "domutils@<4.1.0": ^4.1.0
   "minimatch@>=7.0.0 <11.0.8": ^11.0.8
   "parse5@>=7.0.0 <8.1.1": ^8.1.1
+
+# domutils 4 dropped isTag, which these two still take from it; the patches take it from domhandler instead.
+# Drop them together with the domutils line above.
+patchedDependencies:
+  cheerio-select@2.1.0: patches/cheerio-select@2.1.0.patch
+  css-select@5.2.2: patches/css-select@5.2.2.patch
