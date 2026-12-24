@@ -9,3 +9,10 @@ allowBuilds:
 minimumReleaseAge: 4320
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+
+# web-ext pins old versions of these (through addons-linter and multimatch). Drop each line once `pnpm why -r` shows
+# web-ext picks a fixed version itself.
+overrides:
+  "css-what@<8.1.0": ^8.1.0
+  "minimatch@>=7.0.0 <11.0.8": ^11.0.8
+  "parse5@>=7.0.0 <8.1.1": ^8.1.1
