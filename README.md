@@ -1,25 +1,91 @@
 # Claude for Foundry VTT
 
-Build your character, write lore and play in Foundry VTT by talking to Claude. A small Firefox extension connects
-your own logged-in game tab to a local MCP server, so Claude can do what you can do and nothing more. The extension reaches only the sites you allow. The GM installs nothing.
+**Build characters, write lore and run fights in Foundry VTT by talking to Claude.**
 
-![A tavern fight in Foundry, set up with these tools: tokens on a map, a pistol shot and its damage in chat](docs/images/fight.png)
+[![Latest release](https://img.shields.io/github/v/release/mbround18/foundryvtt-client-mcp)](https://github.com/mbround18/foundryvtt-client-mcp/releases/latest)
+[![Licence](https://img.shields.io/github/license/mbround18/foundryvtt-client-mcp)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/xpkrjV3dRJ)
+
+![A tavern fight in Foundry: five tokens on a map, with a pistol shot and its damage in chat](docs/images/fight.png)
+
+A small Firefox extension connects your own logged-in game tab to Claude. Claude plays with your permissions, on the sites
+you allow, and your GM installs nothing.
+
+## What it does
+
+### Runs the fight
+
+> *"Put Mara and Aldous on the left, Captain Voss and two thugs on the right, and start combat. Mara shoots the captain."*
+
+As the GM, have Claude make a map, place the tokens, deal initiative and run the turns. In Savage Worlds, attacks and damage
+roll from the character sheet with its own modifiers, and use up ammunition.
+
+### Builds your character
+
+> *"Make Mara a smuggler who is good with boats and pistols, and write her a biography."*
+
+![Mara Quill's character sheet, with her attributes and skills filled in](docs/images/character.png)
+
+Claude searches the compendiums you can see, compares edges against your stats, and adds skills, gear and powers.
+
+### Writes your lore
+
+> *"Write a journal for the Rusty Lantern: who drinks there, and what nobody says aloud."*
+
+![A journal page about the Rusty Lantern tavern, linked to two characters](docs/images/journal.png)
+
+Journals can link to your characters, and Claude can revise them as the story moves on.
+
+### And at the table
+
+- **Look up rules** in the journals of your compendiums: *"What do the rules say about cover?"*
+- **Talk and roll:** read chat, speak in character, roll dice, move your token
+- **Change settings** you have access to: *"Turn ammo management on."*
+- **Undo** Claude's edits step by step, without overwriting someone else's newer change
+
+See [what to ask](docs/guides/using.md) for more.
+
+## Get started
+
+You need Firefox 140+, Node 22+, Claude Code and a Foundry v14 game.
+
+1. Open [`claude-for-foundry.xpi`](https://github.com/mbround18/foundryvtt-client-mcp/releases/latest/download/claude-for-foundry.xpi) in Firefox and accept the install.
+2. Add the server to Claude Code:
+
+   ```bash
+   mkdir -p ~/.local/share/foundryvtt-client-mcp
+   curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
+     https://github.com/mbround18/foundryvtt-client-mcp/releases/latest/download/foundryvtt-client-mcp.mjs
+   claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
+   ```
+
+3. Open your game, click the extension's icon and choose **Allow on this site**.
+4. Start a new Claude session and say *"Show me my character."*
+
+The [setup guide](docs/guides/setup.md) has more detail and troubleshooting.
+
+## Does it work with my game?
+
+| | Any game system | Savage Worlds (SWADE) |
+| --- | :---: | :---: |
+| Characters, journals, compendiums, settings, undo | ✓ | ✓ |
+| Chat, dice formulas, tokens, maps, combat turns | ✓ | ✓ |
+| Skill, attack and damage rolls from the sheet | | ✓ |
+| Bennies and weapon reloads | | ✓ |
+
+## What it can and can't touch
 
 ```
 Claude <-- MCP --> local server <-- WebSocket on 127.0.0.1 --> Firefox extension <--> your Foundry tab
 ```
 
-- **Characters:** search the compendiums you can see by name, text or rank, add edges, gear and powers, edit stats and biography
-- **Lore:** write and revise journals
-- **Table:** read chat, talk in character, roll dice, move your token, follow the combat order
-- **Fights (GM):** lay out a battle map, place tokens, deal initiative and run the turns
-- **Savage Worlds:** roll skills, attacks and damage from your sheet, with its modifiers and ammunition
-- **Settings:** find and change the game settings you have access to
-- **Second thoughts:** undo what Claude changed, step by step
+- It can do what you can do in Foundry, and nothing more. Documents, secrets and rolls hidden from you are hidden from Claude.
+- It reaches only the sites you allow, and the server listens only on your own computer.
+- What Claude reads from the game goes to Anthropic as part of your conversation.
+- Edits are live, and chat, rolls and token moves can't be undone. Tell your table you are using it.
 
-![A journal about the tavern, beside the turn order](docs/images/journal.png)
+## More
 
-Needs Firefox 140+, Node 22+ and Foundry v14. Works with any game system, with extra tools for Savage Worlds (SWADE).
+Questions or ideas? Join the [Discord](https://discord.gg/xpkrjV3dRJ). Developers: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Start with the [setup guide](docs/guides/setup.md), then see [what to ask](docs/guides/using.md). Developers: see [CONTRIBUTING.md](CONTRIBUTING.md).
-Not affiliated with Foundry Gaming or Anthropic. Questions? Join the [Discord](https://discord.gg/xpkrjV3dRJ). Licensed under [BSD 3-Clause](LICENSE).
+Licensed under [BSD 3-Clause](LICENSE). Not affiliated with Foundry Gaming, Pinnacle Entertainment Group or Anthropic.
