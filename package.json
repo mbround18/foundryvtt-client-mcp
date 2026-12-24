@@ -10,9 +10,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "pnpm build && node --test apps/extension/e2e/extension.e2e.mjs",
+    "test:foundry": "playwright test -c apps/extension/e2e/real-foundry",
     "lint": "pnpm typecheck && pnpm --filter @foundryvtt-client-mcp/extension lint"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/firefox-webext-browser": "^143.0.1",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",

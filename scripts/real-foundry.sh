@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Runs your own licensed copy of Foundry on this computer, with a new Savage Worlds world each time.
+# Never use it in CI, and never commit or publish anything from $cache: it holds Foundry itself and your licence.
+#   scripts/real-foundry.sh start | stop
+set -euo pipefail
+
+name=foundry-mcp-e2e
+port=30300
+world=mcp-e2e
+swade=6.0.4
+cache="${FOUNDRY_E2E_CACHE:-$HOME/.cache/foundryvtt-client-mcp}"
+app="$cache/app/resources/app"
+data="$cache/data"
+
+stop() {
+  # A clean stop, or Foundry leaves its data folder locked.
+  docker stop --time 15 "$name" >/dev/null 2>&1 || true
+  docker rm "$name" >/dev/null 2>&1 || true
+}
+
+start() {
+  if [ ! -f "$app/main.mjs" ]; then
+    echo "Download Foundry (Linux) from your foundryvtt.com account and unzip it into $cache/app" >&2
+    exit 1
+  fi
+  if [ ! -f "$data/Data/systems/swade/system.json" ]; then
+    tmp="$(mktemp -d "$cache/swade.XXXX")"
+    curl -sSfL "https://gitlab.com/peginc/swade/-/releases/v$swade/downloads/swade-v$swade.zip" -o "$tmp/swade.zip"
+    mkdir -p "$data/Data/systems/swade"
+    unzip -q "$tmp/swade.zip" -d "$data/Data/systems/swade"
+    rm -r "$tmp"
+  fi
+
+  stop
+  rm -rf "$data/Config/options.json.lock" "$data/Data/worlds/$world"
+  mkdir -p "$data/Data/worlds/$world"
+  version="$(node -p 'const r = require(process.argv[1]).release; `${r.generation}.${r.build}`' "$app/package.json")"
+  cat >"$data/Data/worlds/$world/world.json" <<JSON
+{ "id": "$world", "title": "The Rusty Lantern", "system": "swade", "systemVersion": "$swade", "coreVersion": "$version",
+  "compatibility": { "minimum": "14", "verified": "14" }, "version": "1.0.0" }
+JSON
+
+  # The fixed hostname matters: Foundry ties the signed licence to it.
+  docker run -d --name "$name" --hostname "$name" --label foundryvtt-client-mcp=e2e \
+    --user "$(id -u):$(id -g)" --memory 2g --cap-drop ALL --security-opt no-new-privileges \
+    -p "127.0.0.1:$port:$port" -v "$app:/app:ro" -v "$data:/data" -w /app \
+    node:26-trixie-slim node main.mjs --port="$port" --dataPath=/data --noupnp --noupdate --world="$world" >/dev/null
+
+  for _ in $(seq 60); do
+    case "$(curl -s -o /dev/null -w '%{redirect_url}' "http://localhost:$port/" || true)" in
+      */join) echo "Foundry $version is ready at http://localhost:$port"; return ;;
+      */license) echo "Enter your licence key at http://localhost:$port/license, then run this again." >&2; exit 1 ;;
+    esac
+    if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then break; fi
+    sleep 1
+  done
+  docker logs --tail 20 "$name" >&2
+  exit 1
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac

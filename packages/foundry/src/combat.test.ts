@@ -108,6 +108,22 @@ test("a scene is shown to the user, and to the players only when asked", async (
   expect(scene.activate).toHaveBeenCalled();
 });
 
+test("a new scene waits for the one still loading, and says so if Foundry does not switch", async () => {
+  vi.useFakeTimers();
+  const { canvas } = env;
+  const { scene } = canvas;
+  canvas.loading = true;
+  const made = call("create_scene", { name: "Field" });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(scene.view).not.toHaveBeenCalled();
+  canvas.loading = false;
+  await vi.advanceTimersByTimeAsync(200);
+  expect(await made).toMatchObject({ shown: true });
+
+  canvas.scene = { id: "other" };
+  expect(await call("create_scene", { name: "Field" })).toMatchObject({ shown: false, note: expect.stringContaining("did not switch") });
+});
+
 test("tokens go on their square, and none are placed if one is off the map", async () => {
   await place();
   const { scene } = env.canvas;

@@ -29,7 +29,19 @@ Firefox forgets temporary add-ons when it restarts.
 `make check` runs the unit tests, build, end-to-end test, type check and extension lint. `make ci` runs them in
 containers through [PAWS](https://github.com/mbround18/paws), as GitHub Actions does. The end-to-end test drives your installed Firefox
 headlessly against a stand-in Foundry page. It uses Selenium because Playwright cannot install Firefox extensions.
-It does not cover real Foundry behaviour: try changes to handlers in a test world.
+
+### Against real Foundry
+
+`pnpm test:foundry` plays through real Foundry with Playwright, on your computer only. It needs Docker, your own licence and:
+
+1. The Linux build of Foundry v14 from your foundryvtt.com account, unzipped into `~/.cache/foundryvtt-client-mcp/app`.
+2. `pnpm exec playwright install chromium`
+3. The first time, `scripts/real-foundry.sh start`, then your licence key and the licence agreement at <http://localhost:30300/license>.
+
+Each run starts a new Savage Worlds world on a port only your computer can reach, and deletes the previous one. Playwright
+runs the extension's page script directly in Chromium. This never runs in CI: do not commit or publish Foundry or a licence key.
+
+`SCREENSHOTS=1 pnpm test:foundry screenshots` retakes the pictures in `docs/images`.
 
 ## Releasing
 

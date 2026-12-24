@@ -1,0 +1,46 @@
+// Joins the local Foundry as Gamemaster and runs tools through the extension's own page script. Chromium cannot load
+// the Firefox extension, so the script is added directly; extension.e2e.mjs covers the way there.
+import { join } from "node:path";
+import { test as base, type Page } from "@playwright/test";
+import { tools, type ToolName } from "../../../../packages/contract/src/tools.ts";
+
+const pageScript = join(import.meta.dirname, "../../dist/page.js");
+
+export type Run = (tool: ToolName, args?: Record<string, unknown>) => Promise<any>;
+
+export async function joinGame(page: Page): Promise<Run> {
+  await page.goto("/join");
+  await page.selectOption("select[name=userId]", { label: "Gamemaster" });
+  await page.click("button[name=join]");
+  await page.waitForURL("**/game");
+  await page.waitForFunction("typeof game !== 'undefined' && game.ready", undefined, { timeout: 45_000 });
+  // A new world opens with Foundry's own welcome scene and tour.
+  await page.waitForFunction("canvas.ready && !canvas.loading");
+  await page.evaluate("foundry.nue.Tour.activeTour?.exit(), game.togglePause(false, { broadcast: true })");
+  await page.addScriptTag({ path: pageScript });
+
+  return async (tool, args = {}) => {
+    // The server fills in defaults this way before a call reaches the page.
+    const parsed = tools[tool].input.parse(args);
+    const answer = await page.evaluate(
+      ({ tool, args }) =>
+        new Promise<any>((resolve) => {
+          const id = crypto.randomUUID();
+          const channel = "foundryvtt-client-mcp";
+          const done = ({ data }: MessageEvent) => {
+            if (data?.channel !== channel || data.kind !== "from-page" || data.message.id !== id) return;
+            window.removeEventListener("message", done);
+            resolve(data.message);
+          };
+          window.addEventListener("message", done);
+          window.postMessage({ channel, kind: "to-page", message: { id, tool, args } }, location.origin);
+        }),
+      { tool, args: parsed },
+    );
+    if (!answer.ok) throw new Error(answer.error);
+    return answer.result;
+  };
+}
+
+export const test = base.extend<{ run: Run }>({ run: async ({ page }, use) => use(await joinGame(page)) });
+export { expect } from "@playwright/test";

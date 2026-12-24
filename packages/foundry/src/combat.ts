@@ -6,6 +6,7 @@ import type { recorder } from "./undo.ts";
 /** Fights waiting for someone to pick an action card in a Foundry window. Drawing again meanwhile would waste cards. */
 const waiting = new Set<string>();
 const PATIENCE_MS = 3000;
+const LOADING_MS = 15_000;
 const GRID_SIZE = 100;
 
 type CombatTools = "create_scene" | "place_tokens" | "target_tokens" | "start_combat" | "advance_combat" | "get_combat";
@@ -103,9 +104,18 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
       });
       if (!scene) throw new Error("Foundry cancelled the creation.");
       undo.record(`create scene ${name}`, [undo.created(scene)]);
+      // Foundry ignores a request to switch while another scene is loading, with only a warning on screen.
+      const { canvas } = env;
+      for (let waited = 0; canvas?.loading && waited < LOADING_MS; waited += 100) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
       if (activate) await scene.activate();
       await scene.view();
-      return { uuid: scene.uuid, name: scene.name, columns, rows, active: scene.active };
+      const shown = canvas?.scene?.id === scene.id;
+      return {
+        uuid: scene.uuid, name: scene.name, columns, rows, active: scene.active, shown,
+        ...(!shown && { note: "Foundry did not switch to it. The user has to open it before tokens are placed." }),
+      };
     },
 
     async place_tokens({ tokens }) {
