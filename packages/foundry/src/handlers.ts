@@ -1,8 +1,10 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable } from "./access.ts";
+import { combatHandlers } from "./combat.ts";
 import { excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 import { describeFields } from "./schema.ts";
+import { settingsHandlers } from "./settings.ts";
 import { swadeHandlers } from "./swade.ts";
 import { recorder, type History } from "./undo.ts";
 
@@ -22,6 +24,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
 
   return {
     ...swadeHandlers(env),
+    ...combatHandlers(env, undo),
+    ...settingsHandlers(env, undo),
 
     foundry_status() {
       const { user } = game;
@@ -305,28 +309,6 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       }
       await actor.toggleStatusEffect(status, { active });
       return { actor: actor.name, statuses: [...actor.statuses] };
-    },
-
-    get_combat() {
-      const { combat } = game;
-      if (!combat) return { active: false };
-      // Hidden combatants are sent to every client and only left out of the tracker, so leave them out here too.
-      const shown = combat.turns.filter((c: any) => c.isOwner || !c.hidden);
-      return {
-        active: true,
-        started: combat.started,
-        round: combat.round,
-        combatants: shown.map((c: any) => ({
-          name: c.name,
-          actorUuid: c.actor?.isOwner ? c.actor.uuid : undefined,
-          current: c === combat.combatant || undefined,
-          initiative: c.initiative ?? null,
-          card: c.cardString || undefined,
-          joker: c.hasJoker || undefined,
-          onHold: !!c.roundHeld || undefined,
-          defeated: c.isDefeated || undefined,
-        })),
-      };
     },
 
     list_tokens() {

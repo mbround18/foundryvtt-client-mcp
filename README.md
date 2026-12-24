@@ -10,7 +10,9 @@ Claude <-- MCP --> local server <-- WebSocket on 127.0.0.1 --> Firefox extension
 - **Characters:** search the compendiums you can see by name, text or rank, add edges, gear and powers, edit stats and biography
 - **Lore:** write and revise journals
 - **Table:** read chat, talk in character, roll dice, move your token, follow the combat order
+- **Fights (GM):** lay out a battle map, place tokens, deal initiative and run the turns
 - **Savage Worlds:** roll skills, attacks and damage from your sheet, with its modifiers and ammunition
+- **Settings:** find and change the game settings you have access to
 - **Second thoughts:** undo what Claude changed, step by step
 
 Needs Firefox 140+, Node 22+ and Foundry v14. Works with any game system, with extra tools for Savage Worlds (SWADE).

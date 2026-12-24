@@ -81,7 +81,7 @@ export const tools = {
   },
   undo_last_change: {
     description:
-      "Put back the most recent create, edit, delete, compendium add or journal write made with these tools; call again to go further back. Refuses if someone changed the same thing since. Chat, rolls, bennies, statuses and token moves cannot be undone. Forgotten when the tab reloads.",
+      "Put back the most recent create, edit, delete, compendium add, journal write or setting change made with these tools; call again to go further back. Refuses if someone changed the same thing since. Chat, rolls, bennies, statuses, token moves and combat turns cannot be undone. Forgotten when the tab reloads.",
     input: z.object({
       overwrite: z.boolean().default(false).describe("Undo even though it was changed since, losing that newer change. Ask the user first"),
     }),
@@ -158,7 +158,7 @@ export const tools = {
   },
   roll_trait: {
     description:
-      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the target the user has marked. Uses ammunition if the game tracks it. Never reroll without the user asking.",
+      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the marked target (see target_tokens). Uses ammunition if the game tracks it. Never reroll without the user asking.",
     input: z.object({
       actorUuid: uuid,
       trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the weapon\'s skill'),
@@ -182,6 +182,69 @@ export const tools = {
   set_status: {
     description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has.",
     input: z.object({ actorUuid: uuid, status: z.string().describe("Status id"), active: z.boolean() }),
+    annotations: overwrite,
+  },
+  search_settings: {
+    description:
+      "Find game settings the user could change in Foundry's settings window, with current values and choices, e.g. \"ammo\". World settings are listed only for users allowed to change them.",
+    input: z.object({
+      query: z.string().default("").describe("Part of the id, name or explanation; empty lists everything"),
+      limit: z.number().int().min(1).max(200).default(30),
+    }),
+    annotations: read,
+  },
+  update_setting: {
+    description:
+      'Change one setting found with search_settings. Scope "world" changes the game for everyone, so only when the user asks. If needsReload comes back, it takes effect after the tab is refreshed.',
+    input: z.object({ id: z.string().describe('e.g. "swade.ammoManagement"'), value: z.union([z.boolean(), z.number(), z.string()]) }),
+    annotations: overwrite,
+  },
+  create_scene: {
+    description:
+      "Create a plain, open battle map with a square grid and show it to the user. Usually GM only. For a map with artwork the user makes the scene in Foundry.",
+    input: z.object({
+      name: z.string().min(1),
+      columns: z.number().int().min(5).max(100).default(24),
+      rows: z.number().int().min(5).max(100).default(16),
+      activate: z.boolean().default(false).describe("Also move every player to it. Only when the user asks"),
+    }),
+    annotations: add,
+  },
+  place_tokens: {
+    description: "Put actors on the scene being viewed, by grid square counted from 0 at the top left. Place the same actor several times for a group of extras.",
+    input: z.object({
+      tokens: z
+        .array(
+          z.object({
+            actorUuid: uuid,
+            column: z.number().int().min(0),
+            row: z.number().int().min(0),
+            hidden: z.boolean().default(false).describe("Players cannot see it, e.g. for an ambush"),
+          }),
+        )
+        .min(1)
+        .max(50),
+    }),
+    annotations: add,
+  },
+  target_tokens: {
+    description: "Mark tokens as the user's targets, replacing the current ones; an empty list clears them. Attack rolls count the target's range, cover and defences.",
+    input: z.object({ tokenUuids: z.array(uuid).max(50) }),
+    annotations: add,
+  },
+  start_combat: {
+    description:
+      "GM only. Add tokens to the current fight, or to a new one, roll their initiative (action cards in Savage Worlds) and begin. Anyone in waitingForInitiative picks a card in a Foundry window first; then use advance_combat.",
+    input: z.object({
+      tokenUuids: z.array(uuid).min(1).max(50).describe("From place_tokens or list_tokens"),
+      begin: z.boolean().default(true).describe("False to set up and roll initiative without starting round 1"),
+    }),
+    annotations: add,
+  },
+  advance_combat: {
+    description:
+      "Go to the next turn or round, or begin a fight that is only set up. New rounds get new action cards in Savage Worlds. A player can only end their own turn. \"end\" deletes the fight for everyone, so only when the user asks.",
+    input: z.object({ action: z.enum(["next_turn", "next_round", "end"]) }),
     annotations: overwrite,
   },
   get_combat: {
