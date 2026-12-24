@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: build, test, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
+        with:
+          version: action-ref
+      - run: paws ci --toolchain node
+
+  e2e:
+    name: end to end in Firefox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
+        with:
+          version: action-ref
+      - run: scripts/e2e-in-container.sh
+
+  # Reports findings in the log; it does not fail on them.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
+        with:
+          version: action-ref
+      - run: paws audit

@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+      dry_run:
+        description: Only build the files, unsigned; publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # Holds the Mozilla keys but cannot write to the repository; publish is the other way round.
+  package:
+    needs: ci
+    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.semver.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
+        with:
+          version: action-ref
+          verify: "true"
+      - id: semver
+        run: paws semver --prefix v --increment "$INCREMENT"
+        env:
+          INCREMENT: ${{ inputs.increment }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Require the signing keys
+        if: ${{ !inputs.dry_run }}
+        run: test -n "$WEB_EXT_API_KEY" || { echo "::error::Add the WEB_EXT_API_KEY and WEB_EXT_API_SECRET secrets."; exit 1; }
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+      - run: git archive --output source.zip HEAD
+      - run: scripts/package-in-container.sh
+        env:
+          VERSION: ${{ steps.semver.outputs.version }}
+          WEB_EXT_API_KEY: ${{ !inputs.dry_run && secrets.WEB_EXT_API_KEY || '' }}
+          WEB_EXT_API_SECRET: ${{ !inputs.dry_run && secrets.WEB_EXT_API_SECRET || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/release
+          if-no-files-found: error
+
+  # Separate, so a failed upload can be re-run: Mozilla refuses to sign the same version twice.
+  publish:
+    needs: package
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # TODO(paws): use paws semver --push once it can attach files. gh keeps the release a draft until all are uploaded,
+      # which matters because installed extensions poll updates.json in the latest release.
+      - run: gh release create "$VERSION" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}

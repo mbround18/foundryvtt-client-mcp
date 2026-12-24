@@ -6,10 +6,13 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "sign": "node build.mjs && pnpm dlx web-ext@10 sign --source-dir dist --channel unlisted"
+    "lint": "web-ext lint --source-dir dist --self-hosted"
   },
   "dependencies": {
     "@foundryvtt-client-mcp/contract": "workspace:*",
     "@foundryvtt-client-mcp/foundry": "workspace:*"
+  },
+  "devDependencies": {
+    "web-ext": "^10.10.0"
   }
 }

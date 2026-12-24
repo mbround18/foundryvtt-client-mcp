@@ -2,10 +2,11 @@ build:
 	pnpm install --frozen-lockfile
 	pnpm build
 
-check: typecheck test e2e
+check: test e2e lint
 
-typecheck:
-	pnpm typecheck
+# After e2e, which builds the extension it checks.
+lint: | e2e
+	pnpm lint
 
 test:
 	pnpm test
@@ -13,8 +14,13 @@ test:
 e2e:
 	pnpm test:e2e
 
+# The same checks as CI, in containers.
+ci:
+	paws ci --toolchain node
+	scripts/e2e-in-container.sh
+
 # Only this project's output; the pnpm store is shared between projects.
 gc:
-	rm -rf apps/*/dist apps/extension/web-ext-artifacts
+	rm -rf dist apps/*/dist
 
-.PHONY: build check typecheck test e2e gc
+.PHONY: build check lint test e2e ci gc
