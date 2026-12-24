@@ -109,6 +109,22 @@ test("spells take slots, scale, and leave their effects", async ({ page, run }) 
   expect(await effects(friend.uuid)).toEqual(["Bless"]);
   expect(await effects(caster.uuid)).toEqual([expect.stringContaining("Bless")]);
 
+  // A feat's free casting works with no slots left, and only once.
+  const { id, uuid } = await page.evaluate(`(({ id, uuid }) => ({ id, uuid }))(fromUuidSync("${caster.uuid}").items.getName("Fireball"))`) as any;
+  const main = await page.evaluate(`fromUuidSync("${caster.uuid}").items.get("${id}").system.activities.contents[0].id`);
+  await run("update_document", {
+    uuid,
+    changes: {
+      "system.uses": { max: "1", spent: 0 },
+      "system.activities.freecasting00000": {
+        _id: "freecasting00000", type: "forward", name: "Free casting", activity: { id: main },
+        consumption: { targets: [{ type: "itemUses", target: "", value: "1" }] },
+      },
+    },
+  });
+  expect(await cast("Fireball", { usage: "Free casting" })).toMatchObject({ level: 3, usesLeft: 0, savingThrow: { abilities: ["dex"] } });
+  await expect(cast("Fireball", { usage: "Free casting" })).rejects.toThrow();
+
   expect(await cast("Fire Bolt")).toMatchObject({ level: 0 });
   expect(await cast("Command", { level: 2 })).toMatchObject({ level: 2, savingThrow: { abilities: ["wis"] } });
   expect(await slots(1)).toBe(3);

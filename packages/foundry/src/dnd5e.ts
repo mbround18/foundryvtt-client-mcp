@@ -62,7 +62,8 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
   /** The slot a spell takes, or nothing for cantrips and spells cast at will. The system would go ahead with one too low. */
   function slotFor(actor: any, item: any, activity: any, level?: number) {
     const own = item.system.level;
-    if (!activity.requiresSpellSlot || !activity.consumption.spellSlot) {
+    // "Forward" is a free casting, such as a feat's once a day. It only looks as if it takes a slot.
+    if (activity.type === "forward" || !activity.requiresSpellSlot || !activity.consumption.spellSlot) {
       if (level !== undefined && level !== own) throw new Error(`${item.name} takes no spell slot, so it can't be cast at another level.`);
       return undefined;
     }
@@ -211,6 +212,7 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
       if (item.system.linkedActivity) throw new Error(`${item.name} comes from an item. Ask the user to use that item from the sheet.`);
       if (activity.type === "transform") throw new Error(`${item.name} asks for a new form on screen. Ask the user to cast it from the sheet.`);
       const slot = slotFor(actor, item, activity, level);
+      const savingThrow = saveOf(activity) ?? [...item.system.activities].map(saveOf).find(Boolean);
 
       const ended = [...(actor.concentration?.effects ?? [])];
       const result = await activity.use(
@@ -223,10 +225,11 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
         name: item.name,
         message,
         level: slot?.level ?? item.system.level,
-        savingThrow: saveOf(activity),
+        savingThrow,
         facts: {
           usage: activities.length > 1 ? activity.name : undefined,
           otherUsages: activities.length > 1 ? activities.filter((a) => a !== activity).map((a) => a.name) : undefined,
+          usesLeft: activity.type === "forward" && item.system.uses?.max ? item.system.uses.value : undefined,
           slotsLeft: slot && actor.system.spells[slot.key].value,
           concentrating: message.system.concentration ? true : undefined,
           ended: ended.filter((e) => !actor.effects.get(e.id)).map((e) => e.name).join(", ") || undefined,

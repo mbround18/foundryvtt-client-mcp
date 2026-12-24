@@ -147,6 +147,13 @@ test("a spell takes a slot it fits, and nothing is cast without one", async () =
   await expect(at(3)).rejects.toThrow("no level 3 slot left for Orb. Nothing was cast. Slots left: level 1: 1 of 4, level 2: 1 of 2, level 3: 0 of 1");
   actor.items.at(-1).system.level = 2;
   await expect(at(1)).rejects.toThrow("can't be cast at level 1");
+  // A free casting needs no slot, even with none left.
+  cast.type = "forward";
+  actor.items.at(-1).system.level = 3;
+  expect(await at()).toMatchObject({ level: 3 });
+  expect(cast.use.mock.calls.pop()[0]).not.toHaveProperty("spell");
+  cast.type = "utility";
+  actor.items.at(-1).system.level = 2;
   cast.requiresSpellSlot = false;
   await expect(at(3)).rejects.toThrow("takes no spell slot");
   await expect(call("cast_spell", { actorUuid: "Actor.a", spell: "Longsword" })).rejects.toThrow("is not a spell");
