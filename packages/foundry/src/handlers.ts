@@ -198,7 +198,8 @@ export function createHandlers(env: FoundryEnv): ToolHandlers {
       const message = await classOf("ChatMessage").create({
         content,
         style: CONST.CHAT_MESSAGE_STYLES[style.toUpperCase()],
-        speaker: await speakerFor(actorUuid),
+        // Without an actor Foundry would speak as the user's character, even out of character.
+        speaker: style === "ooc" && !actorUuid ? { alias: game.user.name } : await speakerFor(actorUuid),
         whisper,
       });
       if (!message) throw new Error("Foundry cancelled the message.");

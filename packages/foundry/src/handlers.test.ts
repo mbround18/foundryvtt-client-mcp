@@ -143,11 +143,13 @@ test("describe_type lists subtypes, then defaults", async () => {
 });
 
 test("a whisper to an unknown user is not sent publicly", async () => {
-  const { create } = env.CONFIG.ChatMessage.documentClass;
+  const { create, getSpeaker } = env.CONFIG.ChatMessage.documentClass;
   await expect(call("send_chat", { content: "psst", whisperTo: ["Nobody"] })).rejects.toThrow("Nothing was sent");
   expect(create).not.toHaveBeenCalled();
   await call("send_chat", { content: "psst", whisperTo: ["gm"] });
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ whisper: ["gm"], style: 1 }));
+  // Foundry's own default would speak as the character.
+  expect(getSpeaker).not.toHaveBeenCalled();
 });
 
 test("a blind roll does not reveal its total", async () => {
