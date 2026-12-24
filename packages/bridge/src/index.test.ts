@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer, type AddressInfo } from "node:net";
 import { afterEach, expect, test } from "vitest";
 import { CloseCode, PROTOCOL_VERSION } from "@foundryvtt-client-mcp/contract";
 import { WebSocket } from "ws";
@@ -5,7 +7,7 @@ import { Bridge } from "./index.ts";
 
 const bridges: Bridge[] = [];
 async function bridge(options = {}) {
-  const b = new Bridge({ port: 0, ...options });
+  const b = new Bridge({ port: 0, connectWaitMs: 0, ...options });
   bridges.push(b);
   await b.start();
   return b;
@@ -77,11 +79,55 @@ test("a newer browser replaces the older one", async () => {
   expect(await first).toBe(CloseCode.replaced);
 });
 
-test("takes the port over once the other session ends", async () => {
+const echo = (m: any, ws: WebSocket) =>
+  ws.send(JSON.stringify({ type: "response", id: m.id, ok: true, result: m.args }));
+
+test("waits for a tab that is still connecting", async () => {
+  const b = await bridge({ connectWaitMs: 2_000 });
+  const call = b.call("foundry_status", { a: 1 });
+  await pair(b, echo);
+  expect(await call).toEqual({ a: 1 });
+});
+
+test("a second session shares the first one's tab, errors included", async () => {
   const first = await bridge();
-  const second = new Bridge({ port: first.port });
-  bridges.push(second);
-  await expect(second.start()).rejects.toThrow("already in use");
+  const second = await bridge({ port: first.port });
+  await expect(second.call("foundry_status", {})).rejects.toThrow("No Foundry tab");
+  await pair(first, echo);
+  expect(await Promise.all([first.call("foundry_status", { n: 1 }), second.call("foundry_status", { n: 2 })])).toEqual([
+    { n: 1 },
+    { n: 2 },
+  ]);
+});
+
+test("a waiting session takes the port over when the first one ends", async () => {
+  const first = await bridge();
+  const { port } = first;
+  const second = await bridge({ port, connectWaitMs: 2_000 });
+  const third = await bridge({ port, connectWaitMs: 2_000 });
   await first.stop();
-  await second.start();
+  await expect
+    .poll(async () => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin: "moz-extension://abc" });
+      return new Promise((resolve) => {
+        ws.on("error", () => resolve(false));
+        ws.on("open", () => ws.send(hello()));
+        ws.on("message", (raw) => {
+          const m = JSON.parse(raw.toString());
+          if (m.type === "welcome") resolve(true);
+          else echo(m, ws);
+        });
+      });
+    })
+    .toBe(true);
+  expect(await second.call("foundry_status", { n: 2 })).toEqual({ n: 2 });
+  expect(await third.call("foundry_status", { n: 3 })).toEqual({ n: 3 });
+});
+
+test("explains a port held by another program", async () => {
+  const other = createServer((socket) => socket.end("nope")).listen(0, "127.0.0.1");
+  await once(other, "listening");
+  const b = new Bridge({ port: (other.address() as AddressInfo).port });
+  await expect(b.start()).rejects.toThrow("in use by another program");
+  other.close();
 });

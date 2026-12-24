@@ -4,24 +4,39 @@ import {
   PROTOCOL_VERSION,
   type FromBrowser,
   type FromServer,
+  type Request,
+  type Response,
   type ToolName,
 } from "@foundryvtt-client-mcp/contract";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 
-export type BridgeOptions = { port: number; timeoutMs?: number };
+export type BridgeOptions = {
+  port: number;
+  timeoutMs?: number;
+  /** How long a call waits for a tab that is reloading, or for the extension's next dial. */
+  connectWaitMs?: number;
+};
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 
-/** Loopback WebSocket the browser extension dials into; `call` runs one tool in the Foundry tab. */
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Loopback WebSocket the browser extension dials into; `call` runs one tool in the Foundry tab.
+ * The first Claude session to start owns the port. Later ones find it taken and send their calls through the
+ * owner; when the owner exits, one of them takes the port over.
+ */
 export class Bridge {
   #options: Required<BridgeOptions>;
   #server: WebSocketServer | undefined;
+  #owner: WebSocket | undefined;
   #starting: Promise<void> | undefined;
+  #stopped = false;
   #browser: WebSocket | undefined;
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
-    this.#options = { timeoutMs: 30_000, ...options };
+    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, ...options };
   }
 
   get port(): number {
@@ -29,11 +44,47 @@ export class Bridge {
     return typeof address === "object" && address ? address.port : this.#options.port;
   }
 
-  /** Safe to call repeatedly: a second Claude session can take the port over once the first one ends. */
+  /** Safe to call repeatedly. */
   start(): Promise<void> {
-    if (this.#server) return Promise.resolve();
-    this.#starting ??= this.#listen().finally(() => (this.#starting = undefined));
+    if (this.#stopped) return Promise.reject(new Error("The server is shutting down."));
+    if (this.#server || this.#owner) return Promise.resolve();
+    this.#starting ??= this.#listen()
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EADDRINUSE") throw error;
+        return this.#joinOwner();
+      })
+      .finally(() => (this.#starting = undefined));
     return this.#starting;
+  }
+
+  #joinOwner(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${this.#options.port}`, { handshakeTimeout: 5_000 });
+      const silent = setTimeout(() => socket.terminate(), 5_000);
+      socket.on("open", () => this.#send(socket, { type: "hello", protocol: PROTOCOL_VERSION, page: "" }));
+      socket.on("error", () => {}); // "close" always follows and handles it.
+      socket.on("message", (raw) => {
+        const message = JSON.parse(raw.toString()) as { type: "welcome" } | Response;
+        if (message.type === "response") return this.#settle(message);
+        clearTimeout(silent);
+        this.#owner = socket;
+        resolve();
+      });
+      socket.on("close", () => {
+        clearTimeout(silent);
+        if (socket !== this.#owner) {
+          return reject(
+            new Error(
+              `Port ${this.#options.port} is in use by another program, or by a different version of this server. Close it, or set FOUNDRY_MCP_PORT and the same port in the extension popup.`,
+            ),
+          );
+        }
+        this.#owner = undefined;
+        this.#failPending("The Claude session holding the connection ended. If this was a change, check whether it was applied.");
+        // Take the port over now, so the extension finds it before the next call needs it.
+        this.start().catch(() => {});
+      });
+    });
   }
 
   #listen(): Promise<void> {
@@ -43,26 +94,20 @@ export class Bridge {
         port: this.#options.port,
         maxPayload: 32 * 1024 * 1024,
         // Browsers set Origin themselves, so this keeps websites out. Local programs are trusted.
-        verifyClient: ({ origin }: { origin: string }) => origin?.startsWith("moz-extension://") ?? false,
+        verifyClient: ({ origin }: { origin?: string }) => !origin || origin.startsWith("moz-extension://"),
       });
       server.once("listening", () => {
         this.#server = server;
         resolve();
       });
-      server.once("error", (error: NodeJS.ErrnoException) =>
-        reject(
-          error.code === "EADDRINUSE"
-            ? new Error(
-                `Port ${this.#options.port} is already in use, most likely by another Claude session using this server. Close that session and try again.`,
-              )
-            : error,
-        ),
-      );
-      server.on("connection", (socket) => this.#accept(socket));
+      server.once("error", reject);
+      // Only browsers send an Origin; a connection without one is another session of this server.
+      server.on("connection", (socket, request) => this.#accept(socket, !request.headers.origin));
     });
   }
 
-  #accept(socket: WebSocket) {
+  #accept(socket: WebSocket, isSession: boolean) {
+    let greeted = false;
     const silent = setTimeout(() => socket.terminate(), 5_000);
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
@@ -72,9 +117,9 @@ export class Bridge {
       this.#failPending("The Foundry tab disconnected before answering. If this was a change, check whether it was applied.");
     });
     socket.on("message", (raw) => {
-      let message: FromBrowser;
+      let message: FromBrowser | Request;
       try {
-        message = JSON.parse(raw.toString()) as FromBrowser;
+        message = JSON.parse(raw.toString()) as FromBrowser | Request;
       } catch {
         return socket.terminate();
       }
@@ -82,11 +127,14 @@ export class Bridge {
         if (message?.type === "response") this.#settle(message);
         return;
       }
-      if (message?.type !== "hello") return socket.terminate();
+      if (isSession && greeted && message?.type === "request") return void this.#relay(socket, message);
+      if (greeted || message?.type !== "hello") return socket.terminate();
       if (message.protocol !== PROTOCOL_VERSION) {
-        return socket.close(CloseCode.badProtocol, "Extension and server versions differ; rebuild both");
+        return socket.close(CloseCode.badProtocol, "Extension and server versions differ; update both");
       }
       clearTimeout(silent);
+      greeted = true;
+      if (isSession) return this.#send(socket, { type: "welcome" });
       const previous = this.#browser;
       this.#browser = socket;
       if (previous) {
@@ -97,7 +145,15 @@ export class Bridge {
     });
   }
 
-  #settle(message: Extract<FromBrowser, { type: "response" }>) {
+  async #relay(session: WebSocket, { id, tool, args }: Request) {
+    try {
+      this.#send(session, { type: "response", id, ok: true, result: await this.call(tool, args) });
+    } catch (error) {
+      this.#send(session, { type: "response", id, ok: false, error: (error as Error).message });
+    }
+  }
+
+  #settle(message: Response) {
     const pending = this.#pending.get(message.id);
     if (!pending) return;
     this.#pending.delete(message.id);
@@ -114,14 +170,16 @@ export class Bridge {
     this.#pending.clear();
   }
 
-  #send(socket: WebSocket, message: FromServer) {
+  #send(socket: WebSocket, message: FromServer | FromBrowser) {
     socket.send(JSON.stringify(message));
   }
 
   async call(tool: ToolName, args: unknown): Promise<unknown> {
     await this.start();
-    const browser = this.#browser;
-    if (!browser) {
+    const deadline = Date.now() + this.#options.connectWaitMs;
+    while (!this.#owner && !this.#browser && Date.now() < deadline) await sleep(50);
+    const target = this.#owner ?? this.#browser;
+    if (!target) {
       throw new Error(
         "No Foundry tab is connected. Ask the user to open their game in Firefox and check the extension popup says Connected.",
       );
@@ -137,12 +195,16 @@ export class Bridge {
         );
       }, this.#options.timeoutMs);
       this.#pending.set(id, { resolve, reject, timer });
-      this.#send(browser, { type: "request", id, tool, args });
+      this.#send(target, { type: "request", id, tool, args });
     });
   }
 
   async stop(): Promise<void> {
+    this.#stopped = true;
     this.#failPending("The server is shutting down.");
+    const owner = this.#owner;
+    this.#owner = undefined;
+    owner?.terminate();
     const server = this.#server;
     this.#server = undefined;
     if (!server) return;
