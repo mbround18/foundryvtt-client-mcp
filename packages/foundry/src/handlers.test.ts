@@ -75,6 +75,7 @@ beforeEach(() => {
       ChatMessage: { documentClass: ChatMessage },
       JournalEntry: { documentClass: { canUserCreate: () => false } },
       Item: { dataModels: {} },
+      specialStatusEffects: { DEFEATED: "dead" },
     },
     CONST: {
       JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 },
@@ -101,6 +102,19 @@ test("secret blocks are stripped unless the user owns the document", async () =>
     data: { "system.bio": "<p>Known</p>" },
   });
   expect(await call("get_document", { uuid: "Actor.hero" })).toMatchObject({ data: { system: { bio: SECRET } } });
+});
+
+test("values the game works out are listed beside the saved ones, without leaking", async () => {
+  const [hero, npc] = ["hero", "npc"].map((id) => docs.find((d) => d.id === id));
+  hero.system = { agility: 6, bio: SECRET, toughness: { value: 7 }, tags: new Set(["a"]), parent: hero, _x: 1 };
+  hero.system.self = hero.system;
+  expect(await call("get_document", { uuid: "Actor.hero" })).toMatchObject({ calculated: { "system.toughness.value": 7 } });
+  expect(((await call("get_document", { uuid: "Actor.hero" })) as any).calculated).toEqual({ "system.toughness.value": 7 });
+  expect(await call("get_document", { uuid: "Actor.hero", paths: ["system.toughness"] })).toMatchObject({ calculated: { "system.toughness.value": 7 } });
+  expect(await call("get_document", { uuid: "Actor.hero", paths: ["system.parent.name", "system.agility", "name"] })).not.toHaveProperty("calculated.system");
+
+  npc.system = { bio: SECRET, notes: SECRET };
+  expect(((await call("get_document", { uuid: "Actor.npc" })) as any).calculated).toEqual({ "system.notes": "<p>Known</p>" });
 });
 
 test("embedded documents are summarised unless expanded", async () => {
@@ -197,17 +211,23 @@ test("journals: creation needs permission, and overwriting returns the old text"
 
 test("tokens: unseen ones are left out, walls and pause stop movement", async () => {
   const token = (id: string, level: number, isVisible: boolean, extra = {}) =>
-    doc("Token", id, level, {}, { x: 80, y: 200, _source: { x: 100, y: 200 }, object: { isVisible, center: { x: 130, y: 250 }, checkCollision: vi.fn(() => false) }, parent: null, displayName: 0, ...extra });
+    doc("Token", id, level, {}, { x: 80, y: 200, _source: { x: 100, y: 200 }, object: { isVisible, center: { x: 130, y: 250 }, checkCollision: vi.fn(() => false) }, parent: null, displayName: 0,
+      actor: { uuid: `Actor.${id}`, statuses: new Set(["shaken", ...(id === "orc" ? ["dead"] : [])]) },
+      bar1: { attribute: "hp" }, bar2: { attribute: null },
+      getBarAttribute: (_: string, { alternative: attribute }: any) => (attribute === "fatigue" ? null : { attribute, value: 1, max: 3 }),
+      getCenterPoint: ({ x, y }: any) => ({ x: x + 50, y: y + 50 }), ...extra });
   const mine = token("mine", 3, true, { move: vi.fn(async (to: any) => (Object.assign(mine._source, to), true)) });
-  const scene = { tokens: [mine, token("orc", 0, true), token("lurker", 0, false)] };
+  const scene = { grid: { units: "in" }, tokens: [mine, token("orc", 0, true, { _source: { x: 400, y: 200 } }), token("lurker", 0, false)] };
   mine.parent = scene;
   docs.push(...scene.tokens);
-  env.canvas = { ready: true, scene, grid: { sizeX: 100, sizeY: 100, getOffset: ({ x, y }: any) => ({ i: y / 100, j: x / 100 }) } };
+  env.canvas = { ready: true, scene, grid: { sizeX: 100, sizeY: 100, measurePath: ([a, b]: any) => ({ distance: Math.abs(a.x - b.x) / 100 }), getOffset: ({ x, y }: any) => ({ i: y / 100, j: x / 100 }) } };
 
   expect(await call("list_tokens")).toEqual([
-    { uuid: "Token.mine", name: "mine", owned: true, column: 1, row: 2 },
-    { uuid: "Token.orc", name: "(name hidden)", owned: false, column: 1, row: 2 },
+    { uuid: "Token.mine", name: "mine", owned: true, column: 1, row: 2, actorUuid: "Actor.mine", statuses: ["shaken"], resources: { hp: { value: 1, max: 3 }, wounds: { value: 1, max: 3 } } },
+    { uuid: "Token.orc", name: "(name hidden)", owned: false, column: 4, row: 2, defeated: true },
   ]);
+  expect(await call("list_tokens", { distanceFrom: "Token.mine" })).toMatchObject([{ name: "mine" }, { distance: "3 in" }]);
+  await expect(call("list_tokens", { distanceFrom: "Token.lurker" })).rejects.toThrow("not a token the user can see");
   // The token is still sliding into place from an earlier move, so its x and centre are 20 behind.
   expect(await call("move_token", { tokenUuid: "Token.mine", right: 2 })).toEqual({ completed: true, column: 3, row: 2 });
   expect(mine.object.checkCollision.mock.calls[0]![0]).toEqual({ x: 350, y: 250 });

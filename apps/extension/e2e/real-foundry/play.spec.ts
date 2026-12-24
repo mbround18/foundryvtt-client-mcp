@@ -70,7 +70,35 @@ test("a fight runs from set-up to the second round", async ({ run }) => {
   expect(shot.modifiers).toContainEqual({ label: "Medium Range", value: -2 });
   expect((await run("roll_damage", { itemUuid: hero.weapon })).total).toBeGreaterThanOrEqual(2);
 
-  expect(await run("advance_combat", { action: "next_round" })).toMatchObject({ round: 2, waitingForInitiative: [] });
+  const [near, far] = await run("list_tokens", { distanceFrom: heroToken });
+  expect(near.resources.wounds).toEqual({ value: 0, max: 3 });
+  expect(far).toMatchObject({ uuid: thugToken, distance: "15 in" });
+  const sheet = await run("get_document", { uuid: far.actorUuid, paths: ["system.stats.toughness"] });
+  const toughness = sheet.calculated["system.stats.toughness.value"];
+  expect(toughness).toBeGreaterThan(0);
+
+  // An Extra goes down with one wound and gets no card next round. Undo brings it back.
+  expect(await run("apply_damage", { targetUuid: thugToken, damage: toughness })).toMatchObject({ statuses: ["shaken"] });
+  expect(await run("apply_damage", { targetUuid: thugToken, damage: toughness + 4 })).toMatchObject({ outOfFight: true });
+  await run("undo_last_change");
+  expect((await run("list_tokens"))[1]).not.toHaveProperty("defeated");
+  await run("apply_damage", { targetUuid: thugToken, damage: toughness + 4 });
+  expect((await run("list_tokens"))[1]).toMatchObject({ defeated: true });
+
+  // A Wild Card may soak, so nothing happens until that is settled.
+  await run("update_document", { uuid: hero.actor, changes: { "system.bennies.value": 3 } });
+  const { calculated } = await run("get_document", { uuid: hero.actor, paths: ["system.stats.toughness"] });
+  const heroHit = { targetUuid: heroToken, damage: calculated["system.stats.toughness.value"] + 4 };
+  expect(await run("apply_damage", heroHit)).toMatchObject({ applied: false, wouldTake: 1, bennies: 3 });
+  const soak = await run("apply_damage", { ...heroHit, soak: "benny" });
+  expect(soak.woundsTaken).toBe(1 - soak.soaked);
+  expect((await run("get_document", { uuid: hero.actor, paths: ["system.bennies.value"] })).data["system.bennies.value"]).toBe(2);
+  const { woundsTaken } = await run("apply_damage", { ...heroHit, soak: "no" });
+  expect(woundsTaken).toBe(1);
+
+  expect(await run("advance_combat", { action: "next_round" })).toMatchObject({
+    round: 2, waitingForInitiative: [], combatants: expect.arrayContaining([expect.objectContaining({ tokenUuid: thugToken, initiative: null, defeated: true })]),
+  });
   expect(await run("move_token", { tokenUuid: heroToken, right: 2 })).toMatchObject({ column: 4, row: 5 });
   await run("advance_combat", { action: "end" });
 });

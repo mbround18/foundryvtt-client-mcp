@@ -1,7 +1,7 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
-import { excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
+import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { describeFields } from "./schema.ts";
@@ -17,6 +17,9 @@ const page = <T>(all: T[], limit: number) => ({ total: all.length, results: all.
 /** Where a token really is: its own x and y lag behind while Foundry animates a move. */
 const savedPosition = (token: any): { x: number; y: number } => ({ x: token._source.x, y: token._source.y });
 
+/** SWADE sets up no token bars, so its wounds would go unseen. Ignored where an actor has no such value. */
+const ALWAYS_TRACKED = ["wounds", "fatigue"];
+
 /** One handler per tool, run inside the Foundry page as the logged-in user. */
 export function createHandlers(env: FoundryEnv, history: History): ToolHandlers {
   const { game, foundry, CONFIG, CONST } = env;
@@ -28,7 +31,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     classOf("ChatMessage").getSpeaker(actorUuid ? { actor: await owned(env, actorUuid) } : {});
 
   return {
-    ...swadeHandlers(env),
+    ...swadeHandlers(env, undo),
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
@@ -73,10 +76,14 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         source[name] = expand.includes(name) ? children.map((child: any) => child.toObject()) : children.map(ref);
       }
       const shown = doc.isOwner ? source : stripSecrets(source);
+      const clean = doc.isOwner ? <T>(value: T) => value : stripSecrets;
+      const inSystem = (paths ?? ["system"]).filter((p) => p === "system" || p.startsWith("system."));
+      const worked = Object.assign({}, ...inSystem.map((p) => calculated(doc, shown, p, clean)));
       return {
         uuid: doc.uuid,
         owned: doc.isOwner,
         data: paths ? Object.fromEntries(paths.map((p) => [p, getPath(shown, p) ?? null])) : shown,
+        calculated: Object.keys(worked).length ? worked : undefined,
       };
     },
 
@@ -317,16 +324,35 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       return { actor: actor.name, statuses: [...actor.statuses] };
     },
 
-    list_tokens() {
+    list_tokens({ distanceFrom }) {
       const { canvas } = env;
       if (!canvas?.ready) throw new Error("No scene is being viewed.");
       const modes = CONST.TOKEN_DISPLAY_MODES;
-      return [...canvas.scene.tokens]
-        .filter((t: any) => t.isOwner || t.object?.isVisible)
-        .map((t: any) => {
-          const named = t.isOwner || t.displayName === modes.HOVER || t.displayName === modes.ALWAYS;
-          return { uuid: t.uuid, name: named ? t.name : "(name hidden)", owned: t.isOwner, ...squareAt(canvas.grid, savedPosition(t)) };
-        });
+      const seen: any[] = [...canvas.scene.tokens].filter((t: any) => t.isOwner || t.object?.isVisible);
+      const from = seen.find((t) => t.uuid === distanceFrom);
+      if (distanceFrom && !from) throw new Error(`${distanceFrom} is not a token the user can see on this scene.`);
+      const centre = (t: any) => t.getCenterPoint(savedPosition(t));
+      const distance = (t: any) => {
+        const measured = canvas.grid.measurePath([centre(from), centre(t)]).distance;
+        return `${Math.round(measured * 10) / 10} ${canvas.scene.grid.units}`.trim();
+      };
+      return seen.map((t) => {
+        const named = t.isOwner || t.displayName === modes.HOVER || t.displayName === modes.ALWAYS;
+        const statuses: string[] = [...(t.actor?.statuses ?? [])];
+        const tracked = new Set([t.bar1?.attribute, t.bar2?.attribute, ...ALWAYS_TRACKED].filter(Boolean));
+        const resources = t.isOwner ? [...tracked].map((alternative) => t.getBarAttribute("bar1", { alternative })).filter(Boolean) : [];
+        return {
+          uuid: t.uuid,
+          name: named ? t.name : "(name hidden)",
+          owned: t.isOwner,
+          ...squareAt(canvas.grid, savedPosition(t)),
+          distance: from && from !== t ? distance(t) : undefined,
+          defeated: statuses.includes(CONFIG.specialStatusEffects.DEFEATED) || undefined,
+          actorUuid: t.isOwner ? t.actor?.uuid : undefined,
+          statuses: t.isOwner && statuses.length ? statuses : undefined,
+          resources: resources.length ? Object.fromEntries(resources.map((r: any) => [r.attribute, { value: r.value, max: r.max }])) : undefined,
+        };
+      });
     },
 
     async move_token({ tokenUuid, right, down }) {

@@ -52,7 +52,7 @@ export const tools = {
   },
   get_document: {
     description:
-      "Read a document's data. Embedded collections (an actor's items, a journal's pages) come back as a uuid/name/type list unless named in `expand`. Use `paths` to read only part of a large document.",
+      "Read a document's data. Embedded collections (an actor's items, a journal's pages) come back as a uuid/name/type list unless named in `expand`. Use `paths` to read only part of a large document. `data` is what is saved; `calculated` lists what the game works out differently under `system`, such as toughness, and is what counts in play.",
     input: z.object({
       uuid,
       paths: z.array(z.string()).optional().describe('Dot paths to return, e.g. ["system.attributes", "name"]'),
@@ -183,9 +183,20 @@ export const tools = {
     annotations: add,
   },
   roll_damage: {
-    description: "Savage Worlds only: roll a weapon's or power's damage into chat, visible to the table. Set raise if the attack hit with a raise.",
+    description: "Savage Worlds only: roll a weapon's or power's damage into chat, visible to the table. Set raise if the attack hit with a raise. Follow with apply_damage if the user owns the target.",
     input: z.object({ itemUuid: uuid, raise: z.boolean().default(false), ...rollOptions }),
     annotations: add,
+  },
+  apply_damage: {
+    description:
+      "Savage Worlds only: compare damage with a target's toughness and armour, then set Shaken and wounds, or take it out of the fight, and announce it in chat. If a character who has a benny would be wounded, nothing changes until you ask the user whether to soak and call again with `soak`. Only for actors the user owns, and not for vehicles.",
+    input: z.object({
+      targetUuid: uuid.describe("The token hit, or its actor"),
+      damage: z.number().int().min(0).describe("Total from roll_damage"),
+      ap: z.number().int().min(0).default(0).describe("Armour piercing from roll_damage"),
+      soak: z.enum(["no", "benny", "gm_benny"]).optional().describe("Spend a benny on a Vigor roll to avoid wounds: the character's own, or the GM's"),
+    }),
+    annotations: overwrite,
   },
   reload_weapon: {
     description:
@@ -200,7 +211,7 @@ export const tools = {
     annotations: overwrite,
   },
   set_status: {
-    description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has.",
+    description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has. \"dead\" takes someone out of a fight in most systems.",
     input: z.object({ actorUuid: uuid, status: z.string().describe("Status id"), active: z.boolean() }),
     annotations: overwrite,
   },
@@ -290,8 +301,10 @@ export const tools = {
     annotations: read,
   },
   list_tokens: {
-    description: "List tokens on the scene being viewed that the user can currently see, with grid positions.",
-    input: z.object({}),
+    description: "List tokens on the scene being viewed that the user can currently see, with grid positions and who is defeated. The user's own also show their actor, statuses and resources such as wounds or hit points.",
+    input: z.object({
+      distanceFrom: uuid.optional().describe("A listed token to measure the distance to every other from, e.g. whoever is about to shoot"),
+    }),
     annotations: read,
   },
   move_token: {

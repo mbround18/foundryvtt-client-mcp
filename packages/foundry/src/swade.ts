@@ -1,6 +1,7 @@
 import type { ToolHandlers, ToolInput } from "@foundryvtt-client-mcp/contract";
 import { owned } from "./access.ts";
 import type { FoundryEnv } from "./env.ts";
+import type { recorder } from "./undo.ts";
 
 type Modifier = { label: string; value: string | number; ignore?: boolean };
 type Visibility = ToolInput<"roll_trait">["visibility"];
@@ -16,7 +17,10 @@ function asFormula({ label, value }: Modifier): string {
 }
 
 /** Savage Worlds rolls. The system works out wounds, status, range and cover, so nothing here repeats its rules. */
-export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" | "roll_damage" | "reload_weapon" | "spend_benny"> {
+export function swadeHandlers(
+  env: FoundryEnv,
+  undo: ReturnType<typeof recorder>,
+): Pick<ToolHandlers, "roll_trait" | "roll_damage" | "apply_damage" | "reload_weapon" | "spend_benny"> {
   const { game, CONFIG, Hooks } = env;
 
   function requireSwade() {
@@ -68,6 +72,20 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
       hidden: visibility === "blind" && !game.user.isGM,
       report: { rolled: flavor, modifiers: list(false), notApplied: situational.length ? situational : undefined },
     };
+  }
+
+  /** The Vigor roll SWADE makes when "Spend a Benny to Soak" is clicked. Each success and raise saves a wound. */
+  async function rollSoak(actor: any): Promise<number> {
+    const mods: Modifier[] = [];
+    const { soakBonus } = actor.system.attributes.vigor;
+    if (soakBonus) mods.push({ label: game.i18n.localize("SWADE.DamageApplicator.SoakModifier"), value: soakBonus });
+    if (game.settings.get("swade", "unarmoredHero") && actor.isUnarmored) {
+      mods.push({ label: game.i18n.localize("SWADE.Settings.UnarmoredHero.Name"), value: 2 });
+    }
+    const { built, all } = await build(actor, "swadePreRollAttribute", [], (o) => actor.rollAttribute("vigor", o), mods);
+    built.setRerollable(false); // A reroll from the chat card would not change the wounds.
+    await post(built, all, game.i18n.localize("SWADE.DamageApplicator.SoakDialog.SoakRoll"), actor, "public");
+    return Math.max(built.successes, 0);
   }
 
   const BLIND = "Only the GM can see this roll.";
@@ -122,6 +140,92 @@ export function swadeHandlers(env: FoundryEnv): Pick<ToolHandlers, "roll_trait" 
       built.isHeavyWeapon = !!system.isHeavyWeapon;
       const { hidden, report } = await post(built, all, `${item.name} damage - AP ${built.ap}`, actor, visibility);
       return hidden ? { ...report, result: BLIND } : { ...report, dice: built.result, total: built.total, ap: built.ap };
+    },
+
+    /** SWADE's own version asks in a window, which only the user can click, so this follows the same steps without one. */
+    async apply_damage({ targetUuid, damage, ap, soak }) {
+      requireSwade();
+      const target = await owned(env, targetUuid);
+      const actor = target.documentName === "Token" ? target.actor : target;
+      const { toughness } = actor?.system.stats ?? {};
+      if (!toughness || !actor.system.wounds) throw new Error(`${target.name} is not a character or creature that takes wounds this way.`);
+      if (actor.statuses.has(CONFIG.specialStatusEffects.DEFEATED)) throw new Error(`${target.name} is already out of the fight.`);
+
+      const against = Number(toughness.value) - Math.min(ap, Number(toughness.armor));
+      const over = damage - against;
+      let wounds = Math.max(Math.floor(over / 4), 0);
+      if (game.settings.get("swade", "woundCap")) wounds = Math.min(wounds, 4);
+      const wasShaken = actor.statuses.has("shaken");
+      const doubleShaken = over >= 0 && !wounds && wasShaken && !actor.getFlag("swade", "hardy");
+      if (doubleShaken) wounds = 1;
+
+      const facts = { target: target.name, damage, toughness: against };
+      if (wounds && !soak && actor.isWildcard && actor.bennies > 0) {
+        return { ...facts, applied: false, wouldTake: wounds, bennies: actor.bennies, ask: "Spend a benny to try to soak? Then call again with soak set." };
+      }
+      if (wounds && soak === "gm_benny" && !game.user.isGM) throw new Error("Only the GM has GM bennies. Nothing was applied.");
+
+      const context = {
+        status: 0, damage: { total: damage, ap }, wounds: { applied: 0, taken: 0, soaked: 0 }, isHeavyWeapon: false, doubleShaken,
+      };
+      const severity = over < 0 ? 0 : wounds ? 2 : 1;
+      if (env.Hooks.call("swadePreCalcWounds", actor, context, wounds, severity) === false) {
+        throw new Error("A module or script in this game handles damage itself and stopped this. Nothing was applied.");
+      }
+
+      let soaked: number | undefined;
+      if (wounds && soak && soak !== "no") {
+        const spender = soak === "benny" ? actor : game.user;
+        if (!(await spender.spendBenny())) throw new Error(`${spender.name} has no bennies left. Nothing was applied.`);
+        soaked = Math.min(await rollSoak(actor), wounds);
+      }
+      const taken = wounds - (soaked ?? 0);
+      const soakedAll = wounds > 0 && !taken;
+
+      const { value: had, max } = actor.system.wounds;
+      const out = taken > 0 && had + taken > max;
+      const before = actor.toObject();
+      const effects = new Map<string, any>([...actor.effects].map((e: any) => [e.id, e.toObject()]));
+      if (taken) await actor.update({ "system.wounds.value": Math.min(had + taken, max) });
+      const woundsPart = undo.updated(actor, before);
+      if (out) {
+        // SWADE does not count an incapacitated Extra as out of the fight, and would keep dealing it cards.
+        const status = actor.isWildcard ? CONFIG.specialStatusEffects.INCAPACITATED : CONFIG.specialStatusEffects.DEFEATED;
+        await actor.toggleStatusEffect(status, { active: true, overlay: true });
+      } else if (soakedAll) {
+        if (wasShaken) await actor.toggleStatusEffect("shaken", { active: false });
+      } else if (over >= 0) await actor.toggleStatusEffect("shaken", { active: true });
+
+      const now = new Set([...actor.effects].map((e: any) => e.id));
+      const removed = [...effects].filter(([id]) => !now.has(id)).map(([, source]) => source);
+      undo.record(`damage to ${target.name}`, [
+        woundsPart,
+        ...[...actor.effects].filter((e: any) => !effects.has(e.id)).map(undo.created),
+        removed.length ? undo.deleted("ActiveEffect", actor, removed) : null,
+      ]);
+
+      const ChatMessage = CONFIG.ChatMessage.documentClass;
+      const speaker = ChatMessage.getSpeaker({ actor });
+      const text = out ? "IsIncapacitated" : soakedAll ? "SoakedAll" : taken ? "IsShakenWithWounds" : over >= 0 ? "IsShaken" : "NoSignificantDamage";
+      const amount = `${taken} ${game.i18n.localize(taken === 1 ? "SWADE.Wound" : "SWADE.Wounds")}`;
+      await ChatMessage.create({ content: game.i18n.format(`SWADE.DamageApplicator.Result.${text}`, { name: target.name, wounds: amount }), speaker });
+      Object.assign(context, { status: soakedAll ? 0 : severity, wounds: { applied: taken, taken, soaked: soaked ?? 0 } });
+      env.Hooks.call("swadeTakeDamage", actor, context);
+
+      const next = [
+        out && actor.isWildcard && "Incapacitated: the rules call for a Vigor roll (roll_trait), then the injury table.",
+        !out && taken > 0 && actor.isWildcard && !doubleShaken && game.settings.get("swade", "grittyDamage") && "Gritty Damage is on: roll on the injury table.",
+      ].filter(Boolean);
+      return {
+        ...facts,
+        applied: true,
+        soaked,
+        woundsTaken: taken,
+        wounds: { value: actor.system.wounds.value, max },
+        outOfFight: out || undefined,
+        statuses: [...actor.statuses],
+        next: next.length ? next : undefined,
+      };
     },
 
     async reload_weapon({ weaponUuid }) {

@@ -12,8 +12,8 @@ const instructions = `Plays and builds in Foundry VTT through the user's own bro
 Call foundry_status first to learn the game system and the user's character.
 Build characters from compendium entries (search_compendiums, then add_from_compendium) and check describe_type before writing system data by hand.
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
-In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count.
-To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens.
+In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.
+To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens. list_tokens tells apart tokens that share a name.
 Some tools appear only when the open game has the module they need, such as import_map.
 If an edit turns out wrong, undo_last_change puts it back.
 Chat, rolls, bennies, statuses and token moves are seen by the whole table, so only do them when the user asks.

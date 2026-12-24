@@ -7,6 +7,29 @@ export function getPath(source: unknown, path: string): unknown {
   return path.split(".").reduce<any>((at, key) => at?.[key], source);
 }
 
+/**
+ * Values under `path` that the game works out itself and that differ from the saved ones, as dot paths. Only plain
+ * values, and never through another document, which this user might not be allowed to read.
+ */
+export function calculated(live: any, saved: unknown, path: string, clean: <T>(value: T) => T): Obj {
+  const found: Obj = {};
+  const visit = (value: any, at: string, above: unknown[]) => {
+    if (typeof value === "string" || typeof value === "boolean" || Number.isFinite(value)) {
+      const shown = clean(value);
+      if (shown !== getPath(saved, at)) found[at] = shown;
+    } else if (typeof value === "object" && value && !value.documentName && !value[Symbol.iterator] && !above.includes(value)) {
+      for (const key of Object.keys(value)) if (!key.startsWith("_")) visit(value[key], `${at}.${key}`, [...above, value]);
+    }
+  };
+  let start = live;
+  for (const [i, key] of path.split(".").entries()) {
+    if (typeof start !== "object" || !start || (i && (start.documentName || !Object.hasOwn(start, key)))) return found;
+    start = start[key];
+  }
+  visit(start, path, []);
+  return found;
+}
+
 /** Every leaf as a dot path. Arrays count as leaves because Foundry replaces them whole. */
 export function leafPaths(value: Obj, prefix = ""): string[] {
   return Object.entries(value).flatMap(([key, v]) =>

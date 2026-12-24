@@ -17,6 +17,9 @@ Ask in your own words. These are starting points.
 
 - *"Roll Notice."*
 - *"Shoot the guard with my pistol. If I hit with a raise, roll damage."* Claude marks the target for you, or you can mark it in Foundry.
+- *"Apply that damage to the guard."* Claude works out Shaken and wounds from the guard's toughness. If a character with a benny
+  would be wounded, it asks whether to soak first.
+- *"Which outlaw is closest to me, and who is already hurt?"*
 - *"Reload my pistol."* (Savage Worlds, with ammo management on)
 - *"I'm prone."*
 - *"Whose turn is it?"*
@@ -71,7 +74,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings | Chat, rolls, ammunition, bennies, statuses, token moves, combat turns, deleted folders |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds and statuses from applied damage | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.

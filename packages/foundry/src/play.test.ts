@@ -147,6 +147,65 @@ test("damage counts armour piercing from the sheet and the raise die", async () 
   expect(built.acing).toBe(true);
 });
 
+test("applied damage sets Shaken and wounds, offers a soak, and can be undone", async () => {
+  const settings: Record<string, boolean> = { woundCap: true };
+  const history: any[] = [];
+  const apply = (args: any) => runTool(env, "apply_damage", tools.apply_damage.input.parse({ targetUuid: "Token.red", ...args }), history) as Promise<any>;
+  const effect = (id: string) => ({ id, name: id, uuid: `Effect.${id}`, toObject: () => ({ _id: id }), delete: async () => drop(id) });
+  const drop = (id: string) => (actor.effects = actor.effects.filter((e: any) => e.id !== id));
+  const reset = (wounds: number, ...statuses: string[]) => {
+    actor.system.wounds = { value: wounds, max: actor.isWildcard ? 3 : 0 };
+    actor.effects = statuses.map(effect);
+  };
+  Object.assign(actor, {
+    isWildcard: true, isUnarmored: false, getFlag: () => undefined,
+    toObject: () => structuredClone({ system: { wounds: actor.system.wounds } }),
+    update: vi.fn(async (changes: any) => void (actor.system.wounds.value = changes["system.wounds.value"])),
+    toggleStatusEffect: vi.fn(async (id: string, { active }: any) => (drop(id), active && actor.effects.push(effect(id)))),
+  });
+  Object.defineProperty(actor, "statuses", { get: () => new Set(actor.effects.map((e: any) => e.id)) });
+  actor.system.stats.toughness = { value: 7, armor: 2 };
+  const token = { documentName: "Token", isOwner: true, uuid: "Token.red", name: "Red", actor };
+  env.foundry.utils.fromUuid = async (u: string) => [token, actor, ...actor.effects].find((d: any) => d.uuid === u);
+  env.game.settings = { get: (_: string, key: string) => settings[key] ?? false };
+  env.game.i18n = { localize: (k: string) => k, format: (k: string) => k.split(".").at(-1) };
+  env.CONFIG.specialStatusEffects = { DEFEATED: "dead", INCAPACITATED: "incapacitated" };
+  const said = (env.CONFIG.ChatMessage.documentClass.create = vi.fn());
+  env.Hooks.call = vi.fn(() => true);
+
+  reset(0);
+  expect(await apply({ damage: 6 })).toMatchObject({ applied: true, toughness: 7, woundsTaken: 0, statuses: [] });
+  expect(await apply({ damage: 6, ap: 5 })).toMatchObject({ toughness: 5, woundsTaken: 0, statuses: ["shaken"] });
+  // Shaken twice is a wound, which could be soaked, so the user decides.
+  expect(await apply({ damage: 7 })).toMatchObject({ applied: false, wouldTake: 1, bennies: 2 });
+  expect(actor.update).not.toHaveBeenCalled();
+  expect(await apply({ damage: 7, soak: "no" })).toMatchObject({ wounds: { value: 1, max: 3 }, statuses: ["shaken"] });
+
+  // The Vigor roll is 13 - 1: a success and two raises, against the four wounds the cap allows.
+  reset(0);
+  expect(await apply({ damage: 60, soak: "benny" })).toMatchObject({ soaked: 3, woundsTaken: 1, wounds: { value: 1 } });
+  expect(actor.bennies).toBe(1);
+  await runTool(env, "undo_last_change", { overwrite: false }, history);
+  expect([actor.system.wounds.value, actor.effects]).toEqual([0, []]);
+  reset(1, "shaken");
+  expect(await apply({ damage: 15, soak: "benny" })).toMatchObject({ soaked: 2, woundsTaken: 0, wounds: { value: 1 }, statuses: [] });
+  expect(said).toHaveBeenLastCalledWith(expect.objectContaining({ content: "SoakedAll" }));
+  await expect(apply({ damage: 15, soak: "benny" })).rejects.toThrow("no bennies left");
+  await expect(apply({ damage: 15, soak: "gm_benny" })).rejects.toThrow("Only the GM");
+
+  reset(3);
+  expect(await apply({ damage: 11 })).toMatchObject({ outOfFight: true, wounds: { value: 3 }, statuses: ["incapacitated"], next: [expect.stringContaining("Vigor")] });
+  actor.isWildcard = false;
+  reset(0);
+  expect(await apply({ damage: 11 })).toMatchObject({ outOfFight: true, statuses: ["dead"] });
+  await expect(apply({ damage: 11 })).rejects.toThrow("already out");
+
+  reset(0);
+  env.Hooks.call.mockReturnValue(false);
+  await expect(apply({ damage: 11 })).rejects.toThrow("Nothing was applied");
+  expect(actor.effects).toEqual([]);
+});
+
 test("a blind trait roll keeps its result from the player", async () => {
   const result = await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor", visibility: "blind" });
   expect(JSON.stringify(result)).not.toMatch(/1[23]|raise/);

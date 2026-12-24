@@ -80,6 +80,7 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
       combatants: combat.turns.filter(visible).map((c: any) => ({
         name: c.name,
         actorUuid: c.actor?.isOwner ? c.actor.uuid : undefined,
+        tokenUuid: c.actor?.isOwner ? c.token?.uuid : undefined,
         current: c === combat.combatant || undefined,
         initiative: c.initiative ?? null,
         card: c.cardString || undefined,
