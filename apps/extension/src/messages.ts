@@ -10,11 +10,11 @@ export const post = (envelope: Omit<ToPage, "channel"> | Omit<FromPage, "channel
   window.postMessage({ channel: CHANNEL, ...envelope }, window.location.origin);
 
 /** Listen for one direction of page traffic, ignoring other windows and frames. */
-export function listen<E extends ToPage | FromPage>(kind: E["kind"], handle: (message: E["message"]) => void) {
+export function listen<E extends ToPage | FromPage>(kind: E["kind"], handle: (message: E["message"]) => void, signal?: AbortSignal) {
   window.addEventListener("message", (event) => {
     if (event.source !== window || event.data?.channel !== CHANNEL || event.data.kind !== kind) return;
     handle(event.data.message);
-  });
+  }, { signal });
 }
 
 export type Status = { state: "off" | "no-tab" | "connecting" | "connected" | "refused"; detail?: string };

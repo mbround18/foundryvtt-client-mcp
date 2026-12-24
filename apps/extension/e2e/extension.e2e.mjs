@@ -27,43 +27,50 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
 </script>`;
 
 let tmp, site, driver, mcp, base;
-let nextId = 1;
-const waiting = new Map();
 
-const request = (method, params) =>
-  new Promise((resolve) => {
-    const id = nextId++;
-    waiting.set(id, resolve);
-    mcp.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+/** Starts a server the way a Claude session does. */
+async function startSession() {
+  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT };
+  const server = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const waiting = new Map();
+  let nextId = 1;
+  createInterface({ input: server.stdout }).on("line", (line) => {
+    const message = JSON.parse(line);
+    waiting.get(message.id)?.(message);
   });
-const status = async () => (await request("tools/call", { name: "foundry_status", arguments: {} })).result;
+  const request = (method, params) =>
+    new Promise((resolve) => {
+      const id = nextId++;
+      waiting.set(id, resolve);
+      server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    });
+  await request("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "e2e", version: "0" },
+  });
+  server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  const status = async () => (await request("tools/call", { name: "foundry_status", arguments: {} })).result;
+  return { request, status, stop: () => server.kill() };
+}
 
 before(async () => {
   tmp = mkdtempSync(join(tmpdir(), "foundry-mcp-"));
   const extension = join(tmp, "extension");
   execFileSync("node", [join(here, "../build.mjs")], {
-    env: { ...process.env, FOUNDRY_SITES: "http://localhost/game", EXTENSION_OUT: extension },
+    env: { ...process.env, EXTENSION_OUT: extension },
   });
 
   site = createServer((_req, res) => res.setHeader("content-type", "text/html").end(page));
   await new Promise((resolve) => site.listen(0, "localhost", resolve));
   base = `http://localhost:${site.address().port}`;
 
-  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT };
-  mcp = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
-  createInterface({ input: mcp.stdout }).on("line", (line) => {
-    const message = JSON.parse(line);
-    waiting.get(message.id)?.(message);
-  });
-  await request("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "e2e", version: "0" },
-  });
-  mcp.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  mcp = await startSession();
 
   const options = new firefox.Options().addArguments("-headless");
   options.setPreference("extensions.webextensions.uuids", JSON.stringify({ "foundryvtt-client-mcp@mbround18": UUID }));
+  // Firefox's own "allow access?" prompt cannot be clicked from WebDriver; this accepts it.
+  options.setPreference("extensions.webextOptionalPermissionPrompts", false);
   const service = new firefox.ServiceBuilder().addArguments("--allow-system-access");
   driver = await new Builder().forBrowser("firefox").setFirefoxOptions(options).setFirefoxService(service).build();
   await driver.installAddon(extension, true);
@@ -71,7 +78,7 @@ before(async () => {
 
 after(async () => {
   await driver?.quit();
-  mcp?.kill();
+  mcp?.stop();
   site?.close();
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
@@ -96,24 +103,29 @@ const popupShows = async (state) =>
   driver.wait(until.elementLocated(By.css(`#status[data-state="${state}"]`)), 10_000);
 
 test("lists the tools", async () => {
-  const { result } = await request("tools/list", {});
+  const { result } = await mcp.request("tools/list", {});
   assert.ok(result.tools.length >= 15);
   assert.equal(result.tools.find((t) => t.name === "delete_document").annotations.destructiveHint, true);
 });
 
-test("connects, reaches the page's game object, and follows the tab away and back", async () => {
-  assert.match((await status()).content[0].text, /No Foundry tab is connected/);
+test("reaches only an allowed site, follows the tab, and serves two sessions", async () => {
+  assert.match((await mcp.status()).content[0].text, /No Foundry tab is connected/);
 
   await driver.get(`${base}/game?x=1`);
   const gameTab = await driver.getWindowHandle();
   await openPopupInTab(gameTab);
-  await popupShows("connecting");
+  await popupShows("no-tab");
   await driver.findElement(By.id("port")).clear();
   await driver.findElement(By.id("port")).sendKeys(PORT);
-  await driver.findElement(By.css("button")).click();
+  await driver.findElement(By.css("#settings button")).click();
+  await popupShows("no-tab");
+
+  // The game is already open: allowing its site must reach it without a reload.
+  await driver.findElement(By.id("site")).sendKeys(base);
+  await driver.findElement(By.css("#access button")).click();
   await popupShows("connected");
 
-  const result = await status();
+  const result = await mcp.status();
   assert.equal(result.isError, undefined, result.content[0].text);
   const report = JSON.parse(result.content[0].text);
   assert.equal(report.user.name, "Mo");
@@ -124,11 +136,21 @@ test("connects, reaches the page's game object, and follows the tab away and bac
   await driver.get(`${base}/elsewhere`);
   await driver.switchTo().window(popupTab);
   await popupShows("no-tab");
-  assert.match((await status()).content[0].text, /No Foundry tab is connected/);
+  assert.match((await mcp.status()).content[0].text, /No Foundry tab is connected/);
 
   await driver.switchTo().window(gameTab);
   await driver.navigate().back();
   await driver.switchTo().window(popupTab);
   await popupShows("connected");
-  assert.equal((await status()).isError, undefined);
+  assert.equal((await mcp.status()).isError, undefined);
+
+  const second = await startSession();
+  try {
+    assert.equal((await second.status()).isError, undefined);
+    mcp.stop();
+    // The extension redials within a few seconds, and the second session has the port by then.
+    await driver.wait(async () => !(await second.status()).isError, 15_000);
+  } finally {
+    second.stop();
+  }
 });

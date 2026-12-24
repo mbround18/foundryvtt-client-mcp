@@ -5,6 +5,8 @@ import { listen, post, type FromPage } from "./messages.ts";
 let port: browser.runtime.Port | undefined;
 
 function connect() {
+  // Match patterns cannot end exactly at "/game", so other pages of the site can get this far.
+  if (!/\/game\/?$/.test(location.pathname)) return;
   port = browser.runtime.connect({ name: "foundry" });
   port.onMessage.addListener((message) => post({ kind: "to-page", message: message as Request }));
 }

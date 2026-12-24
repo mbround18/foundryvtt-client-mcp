@@ -19,6 +19,10 @@
   <body>
     <h1>Claude for Foundry VTT</h1>
     <p id="status" role="status"></p>
+    <form id="access">
+      <label>Game site <input id="site" type="url" pattern="https?://.+" placeholder="https://vtt.example.com" required /></label>
+      <button type="submit">Allow on this site</button>
+    </form>
     <form id="settings">
       <label>Port <input id="port" type="number" min="1024" max="65535" required /></label>
       <button type="submit">Save and connect</button>

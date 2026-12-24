@@ -8,7 +8,7 @@
     "foundryvtt-client-mcp": "./dist/index.mjs"
   },
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/index.mjs --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\""
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@foundryvtt-client-mcp/bridge": "workspace:*",

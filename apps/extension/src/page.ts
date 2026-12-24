@@ -10,6 +10,13 @@ const foundryEnv = () => {
   return { game, foundry, CONFIG, CONST, canvas: typeof canvas === "undefined" ? undefined : canvas } as FoundryEnv;
 };
 
+// This script outlives the extension that injected it, so after an update or reload an older copy may still be
+// listening. Retire it, or every change would be made twice.
+const COPY = Symbol.for("foundryvtt-client-mcp");
+const page = window as unknown as Record<symbol, AbortController | undefined>;
+page[COPY]?.abort();
+const { signal } = (page[COPY] = new AbortController());
+
 listen<ToPage>("to-page", async ({ id, tool, args }) => {
   try {
     const result = await runTool(foundryEnv(), tool, args);
@@ -18,4 +25,4 @@ listen<ToPage>("to-page", async ({ id, tool, args }) => {
     const reason = error instanceof Error ? error.message : String(error);
     post({ kind: "from-page", message: { type: "response", id, ok: false, error: reason } });
   }
-});
+}, signal);

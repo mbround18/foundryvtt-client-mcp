@@ -8,6 +8,7 @@ import {
   type Response,
 } from "@foundryvtt-client-mcp/contract/wire";
 import type { Status } from "./messages.ts";
+import { gamePages, siteOf } from "./sites.ts";
 
 const RETRY_MS = 3_000;
 
@@ -79,18 +80,63 @@ browser.runtime.onConnect.addListener((port) => {
     inFlight.delete(response.id);
     send(response);
   });
-  port.onDisconnect.addListener(() => {
-    for (const [id, owner] of inFlight) {
-      if (owner !== port) continue;
-      inFlight.delete(id);
-      send({ type: "response", id, ok: false, error: "The Foundry tab closed or reloaded before answering." });
-    }
-    if (tabs.get(tabId) !== port) return;
-    tabs.delete(tabId);
-    if (activeTab === tabId) activeTab = [...tabs.keys()].at(-1);
-    if (!tabs.size) reconnect();
-  });
+  port.onDisconnect.addListener(() => forget(tabId, port));
 });
+
+function forget(tabId: number, port: Port) {
+  for (const [id, owner] of inFlight) {
+    if (owner !== port) continue;
+    inFlight.delete(id);
+    send({
+      type: "response",
+      id,
+      ok: false,
+      error: "The Foundry tab closed or reloaded before answering. If this was a change, check whether it was applied.",
+    });
+  }
+  if (tabs.get(tabId) !== port) return;
+  tabs.delete(tabId);
+  if (activeTab === tabId) activeTab = [...tabs.keys()].at(-1);
+  if (!tabs.size) reconnect();
+}
+
+/** Run on exactly the sites the user has allowed. Firefox's own permission list is the only record of them. */
+async function syncSites() {
+  const { origins = [] } = await browser.permissions.getAll();
+  const matches = origins.flatMap(gamePages);
+
+  await browser.scripting.unregisterContentScripts();
+  if (matches.length) {
+    const common = { matches, runAt: "document_idle", persistAcrossSessions: false } as const;
+    await browser.scripting.registerContentScripts([
+      { ...common, id: "page", js: ["page.js"], world: "MAIN" },
+      { ...common, id: "content", js: ["content.js"] },
+    ]);
+  }
+
+  for (const [tabId, port] of tabs) {
+    if (await browser.permissions.contains({ origins: [siteOf(port.sender?.url ?? "")] })) continue;
+    port.disconnect();
+    forget(tabId, port);
+  }
+  // Registration only affects later page loads; reach games that are already open.
+  for (const { id } of matches.length ? await browser.tabs.query({ url: matches }) : []) {
+    if (id === undefined || tabs.has(id)) continue;
+    try {
+      await browser.scripting.executeScript({ target: { tabId: id }, files: ["page.js"], world: "MAIN" });
+      await browser.scripting.executeScript({ target: { tabId: id }, files: ["content.js"] });
+    } catch (error) {
+      console.warn("Could not reach an open tab; reload it.", error);
+    }
+  }
+}
+let syncing = Promise.resolve();
+const queueSync = () => {
+  syncing = syncing.then(syncSites).catch(console.error);
+};
+browser.permissions.onAdded.addListener(queueSync);
+browser.permissions.onRemoved.addListener(queueSync);
+queueSync();
 
 browser.tabs.onActivated.addListener(({ tabId }) => {
   if (tabs.has(tabId)) activeTab = tabId;
