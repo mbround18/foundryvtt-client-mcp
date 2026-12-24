@@ -1,42 +1,31 @@
 # Setup
 
-## 1. Build
+## 1. Install the extension
 
-```bash
-pnpm install
-pnpm build
-```
+Download `claude-for-foundry.xpi` from the
+[latest release](https://github.com/mbround18/foundryvtt-client-mcp/releases/latest) and open it in Firefox
+(**File > Open File**, or drag it onto a window). Firefox keeps it up to date.
 
 ## 2. Add the server to Claude Code
 
-Sessions started in this repository pick it up from `.mcp.json`; approve the `foundry` server when Claude asks.
-
-To use it from any folder instead, run this in the repository:
+The server is one file, and needs Node 22 or later:
 
 ```bash
-claude mcp add --scope user foundry -- node "$PWD/apps/server/dist/index.mjs"
+mkdir -p ~/.local/share/foundryvtt-client-mcp
+curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
+  https://github.com/mbround18/foundryvtt-client-mcp/releases/latest/download/foundryvtt-client-mcp.mjs
+claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
 ```
 
-## 3. Load the extension
+It does not update itself: run the `curl` command again to get a newer one.
 
-Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick
-`apps/extension/dist/manifest.json`. Firefox forgets temporary add-ons when it restarts.
+## 3. Connect
 
-To keep it installed, sign it for your own use with free API keys from
-[addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/). This uploads the extension to Mozilla
-but does not list it publicly. Set `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, then run
-`pnpm --filter @foundryvtt-client-mcp/extension run sign` and open the resulting `.xpi` in Firefox.
-
-## 4. Connect
-
-Open your game (reload the tab if it was already open), then start a new Claude session. The extension connects by
-itself; click its icon and the popup says **Connected**.
+1. Open your game in Firefox.
+2. Click the extension's icon, then **Allow on this site**, and accept Firefox's question. This is needed once per site.
+3. Start a new Claude session. The popup says **Connected**.
 
 Then try: *"Check my Foundry status and show me my character."*
-
-## Using another site
-
-Edit `apps/extension/sites.json`, for example `["https://vtt.example.com/game"]`, rebuild, and reload the extension.
 
 ## Good to know
 
@@ -52,8 +41,8 @@ Edit `apps/extension/sites.json`, for example `["https://vtt.example.com/game"]`
 | Popup says | Do this |
 | --- | --- |
 | Waiting for Claude | Start a Claude session with the server added |
-| Refused by the server | Rebuild and reload the extension, or choose **Save and connect** if another browser took over |
-| Open your Foundry game in a tab | Join the game; reload the tab if it was open before you loaded the extension |
+| Refused by the server | Update the extension and the server, or choose **Save and connect** if another browser took over |
+| Open your Foundry game in a tab | Join the game, and choose **Allow on this site** if you have not yet; then reload the tab |
 
-Only one Claude session can use the game at a time. A second one says the port is in use until the first closes.
-To change the port, set `FOUNDRY_MCP_PORT` for the server and the same port in the popup.
+Several Claude sessions can use the game at once; they share the connection. To stop using a site, remove its permission
+in `about:addons`. To change the port, set `FOUNDRY_MCP_PORT` for the server and the same port in the popup.

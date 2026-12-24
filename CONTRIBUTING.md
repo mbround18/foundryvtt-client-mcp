@@ -13,11 +13,38 @@
 To add a tool, add it to `packages/contract/src/tools.ts`; the type checker then requires a handler in
 `packages/foundry/src/handlers.ts`. Bump `PROTOCOL_VERSION` if the wire messages change.
 
+## Running from source
+
+```bash
+pnpm install
+pnpm build
+```
+
+Sessions started in this repository use the built server through `.mcp.json`. For the extension, open
+`about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `apps/extension/dist/manifest.json`.
+Firefox forgets temporary add-ons when it restarts.
+
 ## Checks
 
-`make check` runs the type check, unit tests, build and end-to-end test. The end-to-end test drives your installed Firefox
+`make check` runs the unit tests, build, end-to-end test, type check and extension lint. `make ci` runs them in
+containers through [PAWS](https://github.com/mbround18/paws), as GitHub Actions does. The end-to-end test drives your installed Firefox
 headlessly against a stand-in Foundry page. It uses Selenium because Playwright cannot install Firefox extensions.
 It does not cover real Foundry behaviour: try changes to handlers in a test world.
+
+## Releasing
+
+Run the **Release** workflow and choose which part of the version to raise. It runs CI, has Mozilla sign the extension
+(unlisted, so it does not appear in their store) and publishes a GitHub Release. Tick **dry run** to only build the files.
+
+It needs two repository secrets, `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, from
+[addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/). Versions come from the release tags; the ones in
+`package.json` only label local builds. If publishing fails after signing, re-run only the failed job, because Mozilla
+refuses to sign the same version twice.
+
+To try the packaging locally: `VERSION=v0.0.1 scripts/package-in-container.sh`.
+
+Installed extensions update themselves, but servers do not. Bump `PROTOCOL_VERSION` only when an older server
+really cannot work, because every user then has to update theirs.
 
 ## Decisions
 
@@ -26,5 +53,8 @@ It does not cover real Foundry behaviour: try changes to handlers in a test worl
   can see and forge those messages.
 - **Reads go through `access.ts`.** Foundry sends clients data the UI hides. Never return a document that skipped `canRead`.
 - **No "run JavaScript" tool.** Text in the game is written by other people and could steer Claude; a fixed set of tools limits the damage.
+- **The user allows sites at runtime.** One signed build works for everyone. Firefox's permission list is the only record.
+- **One session owns the port.** Later ones connect to it as clients and one takes over when it exits. They are told apart
+  from browsers by having no Origin header.
 - **Origin check, no pairing token.** The Origin check stops websites. Other local programs and extensions could connect;
   that risk is accepted to keep setup simple.
