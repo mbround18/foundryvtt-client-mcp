@@ -38,6 +38,8 @@ Journals can link to your characters, and Claude can revise them as the story mo
 
 ### And at the table
 
+- **Import maps** with their walls, doors and lights, if your game has the
+  [Universal Battlemap Importer](docs/guides/using.md#import-a-map-file) module
 - **Look up rules** in the journals of your compendiums: *"What do the rules say about cover?"*
 - **Talk and roll:** read chat, speak in character, roll dice, move your token
 - **Change settings** you have access to: *"Turn ammo management on."*

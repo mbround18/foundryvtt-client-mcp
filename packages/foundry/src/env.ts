@@ -9,4 +9,6 @@ export type FoundryEnv = {
   CONST: any;
   canvas: any;
   Hooks: any;
+  /** Set by the Universal Battlemap Importer module. */
+  DDImporter?: any;
 };

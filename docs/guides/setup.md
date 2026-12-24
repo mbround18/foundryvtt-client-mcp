@@ -34,6 +34,7 @@ Then try: *"Check my Foundry status and show me my character."* More ideas are i
 - Chat, rolls and token moves are visible to the table. Tell your group you are using it.
 - Edits are live. Ask Claude to undo one; [what can be undone](using.md#undo).
 - Some items open a choice window in Foundry when added. Answer it in the tab within 30 seconds, or Claude reports a timeout.
+- The server can read a map file (`.dd2vtt`, `.df2vtt` or `.uvtt`) you ask Claude to import, and no other kind of file.
 - Game content Claude reads is sent to Anthropic as part of your conversation.
 
 ## Troubleshooting

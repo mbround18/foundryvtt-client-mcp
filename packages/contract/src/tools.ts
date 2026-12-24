@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MapFile } from "./map-file.ts";
 
 const uuid = z.string().describe('Foundry UUID, e.g. "Actor.abc123" or "Actor.abc123.Item.def456"');
 const visibility = z.enum(["public", "gm", "blind", "self"]).default("public");
@@ -15,6 +16,19 @@ const data = z.record(z.string(), z.unknown());
 const read = { readOnlyHint: true, openWorldHint: false };
 const add = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const overwrite = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+
+/** Things only some games can do. A tool that names one is offered only while the connected game reports it. */
+export type Feature = "map-import";
+
+export type ToolSpec = {
+  description: string;
+  input: z.ZodType;
+  annotations: ToolAnnotations;
+  feature?: Feature;
+  /** For work that takes longer than an ordinary call. */
+  timeoutMs?: number;
+};
+type ToolAnnotations = { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint: boolean };
 
 /** The whole surface Claude sees. The server registers it; the browser side must implement every entry. */
 export const tools = {
@@ -207,7 +221,7 @@ export const tools = {
   },
   create_scene: {
     description:
-      "Create a plain, open battle map with a square grid and show it to the user. Usually GM only. For a map with artwork the user makes the scene in Foundry.",
+      "Create a plain, open battle map with a square grid and show it to the user. Usually GM only. For a map with artwork use import_map if you have it; otherwise the user makes the scene in Foundry.",
     input: z.object({
       name: z.string().min(1),
       columns: z.number().int().min(5).max(100).default(24),
@@ -215,6 +229,18 @@ export const tools = {
       activate: z.boolean().default(false).describe("Also move every player to it. Only when the user asks"),
     }),
     annotations: add,
+  },
+  import_map: {
+    description:
+      "Make a battle map from a Universal VTT file on the user's computer (Dungeondraft, DungeonFog and others), with its artwork, walls, doors and lights, and show it to the user. Uploads the artwork to their Foundry server. Uses the game's Universal Battlemap Importer module. Can take a minute.",
+    input: z.object({
+      path: z.string().describe("Full path of a .dd2vtt, .df2vtt or .uvtt file"),
+      name: z.string().min(1).optional().describe("Scene name; the file's name if left out"),
+      activate: z.boolean().default(false).describe("Also move every player to it. Only when the user asks"),
+    }),
+    annotations: add,
+    feature: "map-import",
+    timeoutMs: 180_000,
   },
   place_tokens: {
     description: "Put actors on the scene being viewed, by grid square counted from 0 at the top left. Place the same actor several times for a group of extras.",
@@ -277,8 +303,12 @@ export const tools = {
     }),
     annotations: overwrite,
   },
-} as const;
+} as const satisfies Record<string, ToolSpec>;
 
 export type ToolName = keyof typeof tools;
 export type ToolInput<N extends ToolName> = z.output<(typeof tools)[N]["input"]>;
-export type ToolHandlers = { [N in ToolName]: (args: ToolInput<N>) => unknown };
+/** What the server adds to a call before it goes to the browser, which cannot read the user's files. */
+type Added = { import_map: { map: MapFile } };
+export type ToolHandlers = {
+  [N in ToolName]: (args: ToolInput<N> & (N extends keyof Added ? Added[N] : unknown)) => unknown;
+};

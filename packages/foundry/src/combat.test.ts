@@ -134,6 +134,12 @@ test("tokens go on their square, and none are placed if one is off the map", asy
   expect(scene.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
 });
 
+test("squares are counted on a gridless map too", async () => {
+  Object.assign(env.canvas.grid, { isGridless: true, sizeX: 50, sizeY: 50 });
+  await place();
+  expect(env.canvas.scene.createEmbeddedDocuments.mock.calls[0][1]).toMatchObject([{ x: 50, y: 100 }, { x: 250, y: 100 }]);
+});
+
 test("a fight is set up, begun, and carried into a second round", async () => {
   const tokens = await place();
   expect(await call("start_combat", { tokenUuids: tokens })).toMatchObject({ started: true, round: 1, waitingForInitiative: [] });

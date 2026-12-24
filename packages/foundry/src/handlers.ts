@@ -3,7 +3,9 @@ import { canRead, owned, readable } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
 import { excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
+import { mapImportHandlers } from "./map-import.ts";
 import { describeFields } from "./schema.ts";
+import { squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
 import { swadeHandlers } from "./swade.ts";
 import { recorder, type History } from "./undo.ts";
@@ -28,6 +30,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
   return {
     ...swadeHandlers(env),
     ...combatHandlers(env, undo),
+    ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
 
     foundry_status() {
@@ -321,9 +324,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       return [...canvas.scene.tokens]
         .filter((t: any) => t.isOwner || t.object?.isVisible)
         .map((t: any) => {
-          const { i, j } = canvas.grid.getOffset(savedPosition(t));
           const named = t.isOwner || t.displayName === modes.HOVER || t.displayName === modes.ALWAYS;
-          return { uuid: t.uuid, name: named ? t.name : "(name hidden)", owned: t.isOwner, column: j, row: i };
+          return { uuid: t.uuid, name: named ? t.name : "(name hidden)", owned: t.isOwner, ...squareAt(canvas.grid, savedPosition(t)) };
         });
     },
 
@@ -343,8 +345,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         throw new Error("A wall is in the way. Try a shorter move or go around it.");
       }
       const completed = await token.move({ x: from.x + dx, y: from.y + dy });
-      const { i, j } = canvas.grid.getOffset(savedPosition(token));
-      return { completed, column: j, row: i };
+      return { completed, ...squareAt(canvas.grid, savedPosition(token)) };
     },
   };
 }

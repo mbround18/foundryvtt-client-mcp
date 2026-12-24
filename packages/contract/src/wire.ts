@@ -1,4 +1,4 @@
-import type { ToolName } from "./tools.ts";
+import type { Feature, ToolName } from "./tools.ts";
 
 /** Bumped when the messages below change, so a stale extension is refused with a clear reason. */
 export const PROTOCOL_VERSION = 2;
@@ -10,8 +10,13 @@ export type Response =
   | { type: "response"; id: string; ok: true; result: unknown }
   | { type: "response"; id: string; ok: false; error: string };
 
-export type FromBrowser = Hello | Response;
-export type FromServer = { type: "welcome" } | Request;
+/** What the game in use can do beyond the ordinary. Sent by the browser, and passed on to other sessions. */
+export type Features = { type: "features"; features: Feature[] };
+/** The extension asks each tab for its features with this in place of a tool call. */
+export type FeaturesRequest = { type: "request"; id: string; tool: "list_features"; args: null };
+
+export type FromBrowser = Hello | Response | Features;
+export type FromServer = { type: "welcome" } | Request | Features;
 
 /** WebSocket close codes the server uses to say why it hung up. */
 export const CloseCode = { badProtocol: 4002, replaced: 4003 } as const;

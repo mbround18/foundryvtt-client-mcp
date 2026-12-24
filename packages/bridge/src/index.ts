@@ -2,11 +2,15 @@ import { randomUUID } from "node:crypto";
 import {
   CloseCode,
   PROTOCOL_VERSION,
+  tools,
+  type Feature,
   type FromBrowser,
+  type Features,
   type FromServer,
   type Request,
   type Response,
   type ToolName,
+  type ToolSpec,
 } from "@foundryvtt-client-mcp/contract";
 import { WebSocket, WebSocketServer } from "ws";
 
@@ -15,7 +19,12 @@ export type BridgeOptions = {
   timeoutMs?: number;
   /** How long a call waits for a tab that is reloading, or for the extension's next dial. */
   connectWaitMs?: number;
+  /** Called when a game connects that can do other things than the last one. */
+  onFeatures?: (features: Feature[]) => void;
 };
+
+/** A map with its artwork passes through here whole when one session relays for another. */
+const MAX_MESSAGE = 128 * 1024 * 1024;
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 
@@ -33,10 +42,13 @@ export class Bridge {
   #starting: Promise<void> | undefined;
   #stopped = false;
   #browser: WebSocket | undefined;
+  #sessions = new Set<WebSocket>();
+  /** Kept while a tab reloads, so the tool list does not flicker. */
+  #features: Feature[] = [];
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
-    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, ...options };
+    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, onFeatures: () => {}, ...options };
   }
 
   get port(): number {
@@ -64,8 +76,9 @@ export class Bridge {
       socket.on("open", () => this.#send(socket, { type: "hello", protocol: PROTOCOL_VERSION, page: "" }));
       socket.on("error", () => {}); // "close" always follows and handles it.
       socket.on("message", (raw) => {
-        const message = JSON.parse(raw.toString()) as { type: "welcome" } | Response;
+        const message = JSON.parse(raw.toString()) as { type: "welcome" } | Response | Features;
         if (message.type === "response") return this.#settle(message);
+        if (message.type === "features") return this.#learn(message);
         clearTimeout(silent);
         this.#owner = socket;
         resolve();
@@ -92,7 +105,7 @@ export class Bridge {
       const server = new WebSocketServer({
         host: "127.0.0.1",
         port: this.#options.port,
-        maxPayload: 32 * 1024 * 1024,
+        maxPayload: MAX_MESSAGE,
         // Browsers set Origin themselves, so this keeps websites out. Local programs are trusted.
         verifyClient: ({ origin }: { origin?: string }) => !origin || origin.startsWith("moz-extension://"),
       });
@@ -112,6 +125,7 @@ export class Bridge {
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
       clearTimeout(silent);
+      this.#sessions.delete(socket);
       if (socket !== this.#browser) return;
       this.#browser = undefined;
       this.#failPending("The Foundry tab disconnected before answering. If this was a change, check whether it was applied.");
@@ -125,6 +139,7 @@ export class Bridge {
       }
       if (socket === this.#browser) {
         if (message?.type === "response") this.#settle(message);
+        if (message?.type === "features") this.#learn(message);
         return;
       }
       if (isSession && greeted && message?.type === "request") return void this.#relay(socket, message);
@@ -134,7 +149,11 @@ export class Bridge {
       }
       clearTimeout(silent);
       greeted = true;
-      if (isSession) return this.#send(socket, { type: "welcome" });
+      if (isSession) {
+        this.#sessions.add(socket);
+        this.#send(socket, { type: "welcome" });
+        return this.#send(socket, { type: "features", features: this.#features });
+      }
       const previous = this.#browser;
       this.#browser = socket;
       if (previous) {
@@ -151,6 +170,12 @@ export class Bridge {
     } catch (error) {
       this.#send(session, { type: "response", id, ok: false, error: (error as Error).message });
     }
+  }
+
+  #learn({ features }: Features) {
+    this.#features = features;
+    for (const session of this.#sessions) this.#send(session, { type: "features", features });
+    this.#options.onFeatures(features);
   }
 
   #settle(message: Response) {
@@ -185,15 +210,16 @@ export class Bridge {
       );
     }
     const id = randomUUID();
+    const timeoutMs = (tools[tool] as ToolSpec).timeoutMs ?? this.#options.timeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(
           new Error(
-            `Foundry did not answer within ${this.#options.timeoutMs / 1000}s. If this was a change it may still have been applied; read it back before retrying.`,
+            `Foundry did not answer within ${timeoutMs / 1000}s. If this was a change it may still have been applied; read it back before retrying.`,
           ),
         );
-      }, this.#options.timeoutMs);
+      }, timeoutMs);
       this.#pending.set(id, { resolve, reject, timer });
       this.#send(target, { type: "request", id, tool, args });
     });

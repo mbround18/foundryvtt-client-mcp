@@ -38,11 +38,24 @@ As the GM:
 - *"Next turn."*
 - *"End the fight."*
 
-New maps are plain and open. Players stay where they are until you ask to bring them over. For a map with artwork, make the
-scene in Foundry, open it, and ask Claude to place the tokens.
+New maps are plain and open. Players stay where they are until you ask to bring them over. For a map with artwork, import a
+map file, or make the scene in Foundry, open it, and ask Claude to place the tokens.
 
 In Savage Worlds, a character with Level Headed or Quick picks an action card in a Foundry window, and Claude waits for that
 before starting the round.
+
+## Import a map file
+
+- *"Import ~/maps/Outriders.dd2vtt and put my group by the gate."*
+
+This brings in the artwork, walls, doors and lights from a `.dd2vtt`, `.df2vtt` or `.uvtt` file on your computer, up to 100 MB.
+Dungeondraft and many map shops make them. If the file has no lights, the whole map is lit.
+
+It works when your game has the
+[Universal Battlemap Importer](https://foundryvtt.com/packages/dd-import) module turned on and you may create scenes and upload
+files. Claude is offered the tool only then, so if it says it cannot import maps, check those first.
+
+Undo removes the scene, but the picture stays in your world's folder.
 
 ## Game settings
 
@@ -58,7 +71,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new scenes, placed tokens, items added from compendiums, journal writing, settings | Chat, rolls, ammunition, bennies, statuses, token moves, combat turns, deleted folders |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings | Chat, rolls, ammunition, bennies, statuses, token moves, combat turns, deleted folders |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.

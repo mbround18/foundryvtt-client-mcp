@@ -1,4 +1,5 @@
-import { expect, test, type Run } from "./game.ts";
+import { writeFileSync } from "node:fs";
+import { expect, joinGame, test, type Run } from "./game.ts";
 
 const create = (run: Run, documentName: string, data: object, parentUuid?: string) =>
   run("create_document", { documentName, data, parentUuid });
@@ -91,4 +92,48 @@ test("reloading uses up spare ammunition, and waits while a magazine is chosen",
   expect(await run("reload_weapon", { weaponUuid: mags.weapon })).toMatchObject({ reloaded: false, waiting: expect.stringContaining("choose a magazine") });
   await page.click(".magazine-manager [data-action=selectMag]");
   await expect.poll(() => shotsIn(run, mags.weapon)).toBe(6);
+});
+
+test("a map file becomes a lit scene with walls and doors, and undo removes it", async ({ page, run }, info) => {
+  const path = process.env.FOUNDRY_E2E_MAP ?? info.outputPath("Two Rooms.dd2vtt");
+  if (!process.env.FOUNDRY_E2E_MAP) {
+    const image = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 1000, height: 500 });
+      canvas.getContext("2d")!.fillRect(0, 0, 500, 500);
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+    const at = (x: number, y: number) => ({ x, y });
+    writeFileSync(path, JSON.stringify({
+      resolution: { map_origin: at(0, 0), map_size: at(20, 10), pixels_per_grid: 50 },
+      line_of_sight: [[at(10, 0), at(10, 4)], [at(10, 5), at(10, 10)]],
+      portals: [{ position: at(10, 4.5), bounds: [at(10, 4), at(10, 5)], closed: true }],
+      image,
+    }));
+  }
+  await expect(run("import_map", { path })).rejects.toThrow("Universal Battlemap Importer");
+
+  await page.evaluate("game.settings.set('core', 'moduleConfiguration', { 'dd-import': true })");
+  run = await joinGame(page);
+  const map = await run("import_map", { path });
+  if (process.env.FOUNDRY_E2E_MAP) return void console.log(map, await page.screenshot({ path: "dist/imported-map.png" }));
+  expect(map).toMatchObject({ name: "Two Rooms", columns: 20, rows: 10, walls: 2, doors: 1, lights: 0, shown: true });
+  const { data } = await run("get_document", { uuid: map.uuid, paths: ["environment.globalLight.enabled", "thumb"] });
+  expect(data["environment.globalLight.enabled"]).toBe(true);
+
+  const artwork = () => page.evaluate("canvas.scene.levels.contents[0].background.src") as Promise<string>;
+  const first = await artwork();
+  expect((await page.request.get(`/${first}`)).ok()).toBe(true);
+
+  await run("undo_last_change");
+  await expect(run("get_document", { uuid: map.uuid })).rejects.toThrow();
+
+  // The first picture is still on the server, where another scene could be using it.
+  expect(await run("import_map", { path, name: "Again" })).toMatchObject({ name: "Again", shown: true });
+  expect(await artwork()).not.toBe(first);
+  // Squares count from the corner of the artwork, and its walls stop tokens.
+  const scout = await gunslinger(run, "Scout");
+  const { placed } = await run("place_tokens", { tokens: [{ actorUuid: scout.actor, column: 9, row: 3 }] });
+  await expect(run("move_token", { tokenUuid: placed[0].uuid, right: 1 })).rejects.toThrow(/wall/i);
+  expect(await run("move_token", { tokenUuid: placed[0].uuid, down: 2 })).toMatchObject({ column: 9, row: 5 });
+  expect(await run("list_tokens")).toMatchObject([{ column: 9, row: 5 }]);
 });

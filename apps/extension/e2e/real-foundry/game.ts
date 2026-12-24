@@ -2,6 +2,7 @@
 // the Firefox extension, so the script is added directly; extension.e2e.mjs covers the way there.
 import { join } from "node:path";
 import { test as base, type Page } from "@playwright/test";
+import { readMap } from "../../../server/src/map-file.ts";
 import { tools, type ToolName } from "../../../../packages/contract/src/tools.ts";
 
 const pageScript = join(import.meta.dirname, "../../dist/page.js");
@@ -20,8 +21,9 @@ export async function joinGame(page: Page): Promise<Run> {
   await page.addScriptTag({ path: pageScript });
 
   return async (tool, args = {}) => {
-    // The server fills in defaults this way before a call reaches the page.
-    const parsed = tools[tool].input.parse(args);
+    // The server fills in defaults and loads maps this way before a call reaches the page.
+    const parsed: any = tools[tool].input.parse(args);
+    if (tool === "import_map") Object.assign(parsed, await readMap(parsed.path));
     const answer = await page.evaluate(
       ({ tool, args }) =>
         new Promise<any>((resolve) => {

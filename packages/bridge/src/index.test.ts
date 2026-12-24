@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { CloseCode, PROTOCOL_VERSION } from "@foundryvtt-client-mcp/contract";
 import { WebSocket } from "ws";
 import { Bridge } from "./index.ts";
@@ -130,4 +130,22 @@ test("explains a port held by another program", async () => {
   const b = new Bridge({ port: (other.address() as AddressInfo).port });
   await expect(b.start()).rejects.toThrow("in use by another program");
   other.close();
+});
+
+test("tells every session what the game can do, and remembers it while the tab reloads", async () => {
+  const first = vi.fn();
+  const owner = await bridge({ onFeatures: first });
+  const ws = await pair(owner);
+  ws.send(JSON.stringify({ type: "features", features: ["map-import"] }));
+  await vi.waitFor(() => expect(first).toHaveBeenCalledWith(["map-import"]));
+  ws.close();
+  await closed(ws);
+  expect(first).toHaveBeenCalledTimes(1);
+
+  const later = vi.fn();
+  await bridge({ port: owner.port, onFeatures: later });
+  await vi.waitFor(() => expect(later).toHaveBeenCalledWith(["map-import"]));
+  const back = await pair(owner);
+  back.send(JSON.stringify({ type: "features", features: [] }));
+  await vi.waitFor(() => expect(later).toHaveBeenLastCalledWith([]));
 });

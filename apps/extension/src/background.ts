@@ -3,6 +3,8 @@ import {
   CloseCode,
   DEFAULT_PORT,
   PROTOCOL_VERSION,
+  type Features,
+  type FeaturesRequest,
   type FromBrowser,
   type FromServer,
   type Response,
@@ -15,6 +17,7 @@ const RETRY_MS = 3_000;
 type Port = browser.runtime.Port;
 const tabs = new Map<number, Port>();
 const inFlight = new Map<string, Port>();
+const featuresOf = new Map<Port, Features["features"]>();
 let activeTab: number | undefined;
 let socket: WebSocket | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -30,6 +33,12 @@ function setStatus(next: Status) {
 const send = (message: FromBrowser) => {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 };
+
+/** Tell the server what the game in use can do, once that game has said so. */
+function announce() {
+  const features = featuresOf.get(tabs.get(activeTab ?? -1)!);
+  if (features && status.state === "connected") send({ type: "features", features });
+}
 
 /** Drop any connection and, if everything needed is in place, dial again. */
 function reconnect() {
@@ -50,7 +59,11 @@ function reconnect() {
   ws.onmessage = ({ data }) => {
     if (ws !== socket) return;
     const message = JSON.parse(data) as FromServer;
-    if (message.type === "welcome") return setStatus({ state: "connected" });
+    if (message.type === "welcome") {
+      setStatus({ state: "connected" });
+      return announce();
+    }
+    if (message.type !== "request") return;
     const port = tabs.get(activeTab ?? -1);
     if (!port) return send({ type: "response", id: message.id, ok: false, error: "The Foundry tab was closed." });
     inFlight.set(message.id, port);
@@ -73,17 +86,25 @@ browser.runtime.onConnect.addListener((port) => {
   activeTab = tabId;
   if (!socket) reconnect();
 
+  const question: FeaturesRequest = { type: "request", id: `features-${tabId}`, tool: "list_features", args: null };
   port.onMessage.addListener((message) => {
     const response = message as Response;
+    if (response.id === question.id) {
+      if (response.ok) featuresOf.set(port, response.result as Features["features"]);
+      return announce();
+    }
     // Only the tab that was asked may answer, and only once.
     if (inFlight.get(response.id) !== port) return;
     inFlight.delete(response.id);
     send(response);
   });
   port.onDisconnect.addListener(() => forget(tabId, port));
+  port.postMessage(question);
+  announce();
 });
 
 function forget(tabId: number, port: Port) {
+  featuresOf.delete(port);
   for (const [id, owner] of inFlight) {
     if (owner !== port) continue;
     inFlight.delete(id);
@@ -97,6 +118,7 @@ function forget(tabId: number, port: Port) {
   if (tabs.get(tabId) !== port) return;
   tabs.delete(tabId);
   if (activeTab === tabId) activeTab = [...tabs.keys()].at(-1);
+  announce();
   if (!tabs.size) reconnect();
 }
 
@@ -139,7 +161,9 @@ browser.permissions.onRemoved.addListener(queueSync);
 queueSync();
 
 browser.tabs.onActivated.addListener(({ tabId }) => {
-  if (tabs.has(tabId)) activeTab = tabId;
+  if (!tabs.has(tabId) || tabId === activeTab) return;
+  activeTab = tabId;
+  announce();
 });
 
 browser.runtime.onMessage.addListener((message: { type: "status" | "reconnect" }) => {

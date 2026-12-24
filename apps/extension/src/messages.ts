@@ -1,9 +1,9 @@
-import type { Request, Response } from "@foundryvtt-client-mcp/contract";
+import type { FeaturesRequest, Request, Response } from "@foundryvtt-client-mcp/contract";
 
 const CHANNEL = "foundryvtt-client-mcp";
 
 type Envelope<K extends string, M> = { channel: typeof CHANNEL; kind: K; message: M };
-export type ToPage = Envelope<"to-page", Request>;
+export type ToPage = Envelope<"to-page", Request | FeaturesRequest>;
 export type FromPage = Envelope<"from-page", Response>;
 
 export const post = (envelope: Omit<ToPage, "channel"> | Omit<FromPage, "channel">) =>

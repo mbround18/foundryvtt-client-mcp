@@ -2,7 +2,7 @@
 // Uses Selenium because Playwright cannot install extensions in Firefox. The Foundry page here is a stand-in.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +23,22 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
   };
   const documentClass = { canUserCreate: () => true };
   var CONFIG = { Actor: { documentClass }, Item: { documentClass }, JournalEntry: { documentClass } };
-  var CONST = {}, foundry = {}, canvas = {};
+  var CONST = {}, canvas = {};
+
+  // The Universal Battlemap Importer module, as far as the map tool uses it. Only switched on at /game?maps.
+  var foundry = { applications: { apps: { FilePicker: { implementation: { browse: async () => ({ files: [] }) } } } } };
+  let created;
+  var Hooks = { on: (_name, fn) => (created = fn), off() {} };
+  class DDImporter {
+    async _handleImport({ sceneName }, [{ image }]) {
+      const walls = Object.assign([], { size: 0 });
+      const scene = { id: "s", uuid: "Scene." + image.length, name: sceneName, walls, lights: { size: 0 } };
+      created(Object.assign(scene, { update() {}, toObject: () => ({}), view: () => (canvas.scene = scene) }), {}, "mo");
+    }
+  }
+  CONFIG.Scene = { documentClass };
+  Object.assign(game.user, { id: "mo", can: () => true });
+  Object.assign(game, { modules: new Map([["dd-import", { active: location.search === "?maps" }]]), settings: { get: () => ({}) } });
 </script>`;
 
 let tmp, site, driver, mcp, base;
@@ -34,8 +49,10 @@ async function startSession() {
   const server = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting = new Map();
   let nextId = 1;
+  let changes = 0;
   createInterface({ input: server.stdout }).on("line", (line) => {
     const message = JSON.parse(line);
+    if (message.method === "notifications/tools/list_changed") changes++;
     waiting.get(message.id)?.(message);
   });
   const request = (method, params) =>
@@ -50,8 +67,10 @@ async function startSession() {
     clientInfo: { name: "e2e", version: "0" },
   });
   server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+  const toolChanges = () => changes;
+  const names = async () => (await request("tools/list", {})).result.tools.map((t) => t.name);
   const status = async () => (await request("tools/call", { name: "foundry_status", arguments: {} })).result;
-  return { request, status, stop: () => server.kill() };
+  return { request, status, names, toolChanges, stop: () => server.kill() };
 }
 
 before(async () => {
@@ -144,7 +163,27 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   await popupShows("connected");
   assert.equal((await mcp.status()).isError, undefined);
 
+  // A tool that needs a module comes and goes with the game that has it, and Claude is told.
+  assert.ok(!(await mcp.names()).includes("import_map"));
+  assert.equal(mcp.toolChanges(), 0);
   const second = await startSession();
+  await driver.switchTo().window(gameTab);
+  await driver.get(`${base}/game?maps`);
+  for (const session of [mcp, second]) {
+    await driver.wait(async () => (await session.names()).includes("import_map"), 10_000);
+    assert.equal(session.toolChanges(), 1);
+  }
+  // As large as real maps get, and through both sessions.
+  const path = join(tmp, "Camp.dd2vtt");
+  const image = "A".repeat(50_000_000);
+  writeFileSync(path, JSON.stringify({ resolution: { map_size: { x: 9, y: 9 }, pixels_per_grid: 50 }, image }));
+  const imported = (await second.request("tools/call", { name: "import_map", arguments: { path } })).result;
+  assert.equal(imported.isError, undefined, imported.content[0].text);
+  assert.equal(JSON.parse(imported.content[0].text).uuid, `Scene.${image.length}`);
+  rmSync(path);
+  await driver.get(`${base}/game?x=1`);
+  await driver.wait(async () => !(await mcp.names()).includes("import_map"), 10_000);
+
   try {
     assert.equal((await second.status()).isError, undefined);
     mcp.stop();

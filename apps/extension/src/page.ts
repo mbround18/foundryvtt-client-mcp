@@ -1,8 +1,8 @@
 // Runs in the page's own world, the only place Foundry's `game` object is reachable.
-import { runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
+import { listFeatures, runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
 import { listen, post, type ToPage } from "./messages.ts";
 
-declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown, Hooks: unknown;
+declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown, Hooks: unknown, DDImporter: unknown;
 
 // By name rather than through `window`, which would miss a global declared with `let`.
 const foundryEnv = () => {
@@ -14,6 +14,7 @@ const foundryEnv = () => {
     CONST,
     canvas: typeof canvas === "undefined" ? undefined : canvas,
     Hooks: typeof Hooks === "undefined" ? undefined : Hooks,
+    DDImporter: typeof DDImporter === "undefined" ? undefined : DDImporter,
   } as FoundryEnv;
 };
 
@@ -26,9 +27,15 @@ const { signal } = (page[COPY] = new AbortController());
 
 const history: History = [];
 
+/** Modules are only in place once the game has loaded, which can take a while. */
+async function features() {
+  while (typeof game === "undefined" || !foundryEnv().game?.ready) await new Promise((resolve) => setTimeout(resolve, 250));
+  return listFeatures(foundryEnv());
+}
+
 listen<ToPage>("to-page", async ({ id, tool, args }) => {
   try {
-    const result = await runTool(foundryEnv(), tool, args, history);
+    const result = tool === "list_features" ? await features() : await runTool(foundryEnv(), tool, args, history);
     post({ kind: "from-page", message: { type: "response", id, ok: true, result } });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

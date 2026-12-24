@@ -8,6 +8,7 @@ name=foundry-mcp-e2e
 port=30300
 world=mcp-e2e
 swade=6.0.4
+importer=6.1.2
 cache="${FOUNDRY_E2E_CACHE:-$HOME/.cache/foundryvtt-client-mcp}"
 app="$cache/app/resources/app"
 data="$cache/data"
@@ -18,18 +19,23 @@ stop() {
   docker rm "$name" >/dev/null 2>&1 || true
 }
 
+# add <folder> <manifest> <zip url>: download a system or module once.
+add() {
+  if [ -f "$data/Data/$1/$2" ]; then return; fi
+  tmp="$(mktemp -d "$cache/download.XXXX")"
+  curl -sSfL "$3" -o "$tmp/package.zip"
+  mkdir -p "$data/Data/$1"
+  unzip -q "$tmp/package.zip" -d "$data/Data/$1"
+  rm -r "$tmp"
+}
+
 start() {
   if [ ! -f "$app/main.mjs" ]; then
     echo "Download Foundry (Linux) from your foundryvtt.com account and unzip it into $cache/app" >&2
     exit 1
   fi
-  if [ ! -f "$data/Data/systems/swade/system.json" ]; then
-    tmp="$(mktemp -d "$cache/swade.XXXX")"
-    curl -sSfL "https://gitlab.com/peginc/swade/-/releases/v$swade/downloads/swade-v$swade.zip" -o "$tmp/swade.zip"
-    mkdir -p "$data/Data/systems/swade"
-    unzip -q "$tmp/swade.zip" -d "$data/Data/systems/swade"
-    rm -r "$tmp"
-  fi
+  add systems/swade system.json "https://gitlab.com/peginc/swade/-/releases/v$swade/downloads/swade-v$swade.zip"
+  add modules/dd-import module.json "https://github.com/moo-man/FVTT-DD-Import/releases/download/$importer/uvtt-import.zip"
 
   stop
   rm -rf "$data/Config/options.json.lock" "$data/Data/worlds/$world"
