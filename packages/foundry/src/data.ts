@@ -49,7 +49,12 @@ export function matchesPartly(value: unknown, wanted: unknown): boolean {
 export function excerpt(description: unknown, query: string): string | undefined {
   const html = isPlainObject(description) ? description.value : description;
   if (typeof html !== "string" || !query) return undefined;
-  const text = htmlToText(html.replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1"));
+  const text = htmlToText(
+    html
+      .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1") // @UUID[...]{Name}
+      .replace(/&(?:amp;)?reference\[([^\]\s]*)[^\]]*\]/gi, "$1") // &Reference[prone apply=false]
+      .replace(/<\/(p|h\d|li|td|div)>/g, "$& "),
+  );
   const at = text.toLowerCase().indexOf(query.toLowerCase());
   if (at < 0) return undefined;
   const [from, to] = [Math.max(at - 80, 0), at + query.length + 120];

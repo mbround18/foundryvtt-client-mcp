@@ -105,7 +105,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
 
     async update_document({ uuid, changes }) {
       const doc = await owned(env, uuid);
-      const paths = leafPaths(changes);
+      // "-=name" removes a field, which is reported under its plain name.
+      const paths = leafPaths(changes).map((p) => p.replace("-=", ""));
       const embedded = paths.map((p) => p.split(".")[0]!).find((key) => key in (doc.collections ?? {}));
       if (embedded) throw new Error(`Change the ${embedded} of ${doc.name} one at a time by their own UUID, so that it can be undone.`);
       const pick = (source: any) => Object.fromEntries(paths.map((p) => [p, getPath(source, p) ?? null]));
@@ -168,7 +169,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
             const text = !named && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
             if (!named && !text) continue;
             const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
-            hits.push({ ...ref(e), pack: p.title, text, fields: shown });
+            hits.push({ named, hit: { ...ref(e), pack: p.title, text, fields: shown } });
           }
           if (inText && journals && query) {
             // The index has no page text, so this loads the journals themselves.
@@ -177,7 +178,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
                 if (!canRead(env, child)) continue;
                 const content = child.text?.content;
                 const text = excerpt(child.isOwner ? content : stripSecrets(content), query);
-                if (text || matches(child.name, query)) hits.push({ ...ref(child), journal: journal.name, pack: p.title, text });
+                const named = matches(child.name, query);
+                if (named || text) hits.push({ named, hit: { ...ref(child), journal: journal.name, pack: p.title, text } });
               }
             }
           }
@@ -186,7 +188,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       );
       // Entries named for the query are nearly always what was meant, so they come before mentions in text.
       const hits = found.flat();
-      return page([...hits.filter((h) => !h.text), ...hits.filter((h) => h.text)], limit);
+      return page([...hits.filter((h) => h.named), ...hits.filter((h) => !h.named)].map((h) => h.hit), limit);
     },
 
     async add_from_compendium({ actorUuid, sourceUuids }) {

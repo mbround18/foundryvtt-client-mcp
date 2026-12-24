@@ -134,7 +134,9 @@ test("compendium search reads text and fields without exposing secrets", async (
     edge("Odd", 0, '<section class="secret">secretly large</section>'),
   ];
   const getIndex = vi.fn(async () => index);
-  const pages = [{ name: "Cover", documentName: "JournalEntryPage", isOwner: false, uuid: "p1", testUserPermission: () => true, text: { content: "Hide behind it" } },
+  const pages = [{ name: "Ambush", documentName: "JournalEntryPage", isOwner: false, uuid: "p0", testUserPermission: () => true, text: { content: "<p>Stay low.</p><p>Hide, &amp;Reference[prone apply=false]</p>" } },
+    { name: "Hide", documentName: "JournalEntryPage", isOwner: false, uuid: "p3", testUserPermission: () => true, text: { content: "How to hide" } },
+    { name: "Cover", documentName: "JournalEntryPage", isOwner: false, uuid: "p1", testUserPermission: () => true, text: { content: "Hide behind it" } },
     { name: "GM", documentName: "JournalEntryPage", isOwner: false, uuid: "p2", testUserPermission: () => false, text: { content: "hide this" } }];
   env.game.packs = [
     { collection: "e", title: "Edges", documentName: "Item", visible: true, getIndex },
@@ -149,6 +151,7 @@ test("compendium search reads text and fields without exposing secrets", async (
   const secret = await call("search_compendiums", { query: "odd", fields: ["system.description"] });
   expect(JSON.stringify(secret)).not.toContain("secretly");
   expect(await call("search_compendiums", { query: "hide", inText: true, documentName: "JournalEntry" })).toMatchObject({
-    total: 1, results: [{ name: "Cover", journal: "Combat", text: "Hide behind it" }],
+    total: 3,
+    results: [{ name: "Hide" }, { name: "Ambush", text: "Stay low. Hide, prone" }, { name: "Cover", journal: "Combat", text: "Hide behind it" }],
   });
 });

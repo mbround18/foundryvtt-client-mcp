@@ -17,7 +17,10 @@ function apply(target: any, changes: any) {
     const keys = path.split(".");
     const last = keys.pop()!;
     const at = keys.reduce((o: any, k) => (o[k] ??= {}), target);
+    const isObject = (v: any) => typeof v === "object" && v !== null && !Array.isArray(v);
     if (last.startsWith("-=")) delete at[last.slice(2)];
+    // As in Foundry, an object is merged into the old one and not swapped for it.
+    else if (isObject(value) && isObject(at[last])) apply(at[last], value);
     else at[last] = structuredClone(value);
   }
 }
@@ -82,6 +85,25 @@ test("edits are undone newest first, including added and removed fields", async 
   expect(await call("undo_last_change")).toEqual({ undone: "edit Hero", next: null });
   expect(actor.toObject()).toEqual(original);
   await expect(call("undo_last_change")).rejects.toThrow("Nothing to undo");
+});
+
+test("a field added to an empty object is removed again", async () => {
+  actor.source.flags = {};
+  await call("update_document", { uuid: "Actor.hero", changes: { "flags.world.mark": { a: 1 } } });
+  expect(await call("undo_last_change")).toEqual({ undone: "edit Hero", next: null });
+  expect(actor.source.flags).toEqual({});
+});
+
+test("undo admits what the game did not let it restore", async () => {
+  await call("update_document", { uuid: "Actor.hero", changes: { "system.agility": 8 } });
+  actor.update = async () => {};
+  expect(await call("undo_last_change")).toMatchObject({ notRestored: ["Hero: system.agility"] });
+});
+
+test("removing a field reports what it held", async () => {
+  expect(await call("update_document", { uuid: "Actor.hero", changes: { "system.-=agility": null } })).toMatchObject({
+    changed: true, before: { "system.agility": 6 }, after: { "system.agility": null },
+  });
 });
 
 test("someone else's newer change is kept unless overwriting was asked for", async () => {

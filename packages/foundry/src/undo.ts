@@ -1,8 +1,8 @@
-import { getPath, isPlainObject } from "./data.ts";
+import { getPath } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 
-/** One reversible effect of a tool call. `conflict` explains why reverting would lose someone's later work. */
-type Part = { conflict: () => Promise<string | null>; revert: () => Promise<unknown> };
+/** One reversible effect of a tool call. `conflict` explains why reverting would lose someone's later work; `revert` says what it could not restore. */
+type Part = { conflict: () => Promise<string | null>; revert: () => Promise<string | void> };
 type Step = { what: string; parts: Part[]; impossible?: string };
 
 /** Kept by the page, so it lasts until the tab reloads. Oldest first. */
@@ -14,15 +14,19 @@ const MAX_STEPS = 50;
 const comparable = (value: unknown) =>
   JSON.stringify(value ?? null, (key, v) => (key === "_stats" || key === "flags" ? undefined : v));
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** The update that turns `after` back into `before`, as dot paths. "-=" is Foundry's syntax for removing a key. */
 export function reverseChanges(before: any, after: any, prefix = ""): Record<string, unknown> {
   const changes: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (!prefix && key === "_stats") continue;
     if (!(key in before)) changes[`${prefix}-=${key}`] = null;
-    else if (isPlainObject(before[key]) && isPlainObject(after[key])) {
+    else if (isObject(before[key]) && isObject(after[key])) {
+      // Even when one is empty: Foundry merges objects, so writing {} back would remove nothing.
       Object.assign(changes, reverseChanges(before[key], after[key], `${prefix}${key}.`));
-    } else if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) changes[`${prefix}${key}`] = before[key];
+    } else if (!same(before[key], after[key])) changes[`${prefix}${key}`] = before[key];
   }
   return changes;
 }
@@ -55,10 +59,16 @@ export function recorder(env: FoundryEnv, history: History) {
         async conflict() {
           const now = (await find(uuid))?.toObject();
           if (!now) return `${name} no longer exists`;
-          const moved = touched.filter((p) => JSON.stringify(getPath(now, p)) !== JSON.stringify(getPath(after, p)));
+          const moved = touched.filter((p) => !same(getPath(now, p), getPath(after, p)));
           return moved.length ? `${name} was changed again since (${moved.join(", ")})` : null;
         },
-        revert: async () => (await find(uuid)).update(changes),
+        async revert() {
+          const now = await find(uuid);
+          await now.update(changes);
+          const source = now.toObject();
+          const left = touched.filter((p) => !same(getPath(source, p), getPath(before, p)));
+          if (left.length) return `${name}: ${left.join(", ")}`;
+        },
       };
     },
 
@@ -71,7 +81,7 @@ export function recorder(env: FoundryEnv, history: History) {
           return now && comparable(now.toObject()) !== made ? `${name} was edited after it was added` : null;
         },
         // Already gone is the state undo wants.
-        revert: async () => (await find(uuid))?.delete(),
+        revert: async () => void (await (await find(uuid))?.delete()),
       };
     },
 
@@ -104,12 +114,14 @@ export function recorder(env: FoundryEnv, history: History) {
         throw new Error(`Not undone: "${step.what}". ${conflicts.join("; ")}. Ask the user, then set overwrite to undo it anyway.`);
       }
       // Each part leaves the list as it is reverted, so a failure half way can be retried without repeating work.
+      const notRestored: string[] = [];
       while (step.parts.length) {
-        await step.parts.at(-1)!.revert();
+        const left = await step.parts.at(-1)!.revert();
+        if (left) notRestored.push(left);
         step.parts.pop();
       }
       history.splice(history.indexOf(step), 1);
-      return { undone: step.what, next: next() };
+      return { undone: step.what, notRestored: notRestored.length ? notRestored : undefined, next: next() };
     },
   };
 }
