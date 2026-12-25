@@ -26,6 +26,12 @@ test("a fight with the sheet's own strikes, damage and saves", async ({ page, ru
   const [heroToken, goblinToken] = placed.map((t: any) => t.uuid);
   const goblin = (await run("list_tokens")).find((t: any) => t.uuid === goblinToken).actorUuid;
 
+  // Pathfinder asks to confirm every roll unless told not to.
+  expect(await page.evaluate("game.user.settings.showCheckDialogs")).toBe(true);
+  const fight = await run("start_combat", { tokenUuids: [heroToken, goblinToken] });
+  expect(fight).toMatchObject({ started: true, round: 1, waitingForInitiative: [] });
+  expect(await run("advance_combat", { action: "next_round" })).toMatchObject({ round: 2 });
+
   // A dagger has to be drawn first.
   await expect(run("roll_attack", { actorUuid: hero, attack: "Dagger" })).rejects.toThrow(/not in hand/);
   await page.evaluate(`fromUuidSync("${hero}").itemTypes.weapon[0].update({ "system.equipped": { carryType: "held", handsHeld: 1 } })`);

@@ -177,6 +177,7 @@ test("a fight is set up, begun, and carried into a second round", async () => {
   await call("start_combat", { tokenUuids: tokens });
   expect(combat.turns).toHaveLength(2);
   expect(combat.startCombat).toHaveBeenCalledTimes(1);
+  expect(combat.rollInitiative).toHaveBeenCalledWith(expect.any(Array), { skipDialog: true });
   expect((await call("advance_combat", { action: "next_turn" })).combatants[1].current).toBe(true);
   expect(await call("advance_combat", { action: "next_turn" })).toMatchObject({ round: 2, waitingForInitiative: [] });
   expect(dialogs.size).toBe(0);

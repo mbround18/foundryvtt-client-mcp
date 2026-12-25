@@ -49,7 +49,8 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
     };
     const ids = (list: any[]) => list.map((c) => c.id);
     const [auto, choosing] = [all.filter((c) => !picks(c)), all.filter(picks)];
-    if (auto.length) await combat.rollInitiative(ids(auto));
+    // Pathfinder would open a window to confirm each roll. Other systems ignore the option.
+    if (auto.length) await combat.rollInitiative(ids(auto), { skipDialog: true });
     if (choosing.length) await patiently(combat, () => combat.rollInitiative(ids(choosing)));
   }
 
