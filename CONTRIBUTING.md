@@ -39,7 +39,7 @@ headlessly against a stand-in Foundry page. It uses Selenium because Playwright 
 `pnpm test:foundry` plays through real Foundry with Playwright, on your computer only. It needs Docker, your own licence and:
 
 1. The Linux build of Foundry v14 from your foundryvtt.com account, unzipped into `~/.cache/foundryvtt-client-mcp/app`.
-2. `pnpm exec playwright install chromium`
+2. `pnpm --filter @foundryvtt-client-mcp/extension exec playwright install chromium`
 3. The first time, `scripts/real-foundry.sh start`, then your licence key and the licence agreement at <http://localhost:30300/license>.
 
 The script downloads the game system and the Universal Battlemap Importer module. Each run starts a new world on a port only your computer can reach, and deletes the previous one. Playwright

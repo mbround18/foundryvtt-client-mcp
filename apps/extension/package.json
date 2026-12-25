@@ -6,13 +6,15 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "lint": "web-ext lint --source-dir dist --self-hosted"
+    "lint": "web-ext lint --source-dir dist --self-hosted",
+    "test:foundry": "playwright test -c e2e/real-foundry"
   },
   "dependencies": {
     "@foundryvtt-client-mcp/contract": "workspace:*",
     "@foundryvtt-client-mcp/foundry": "workspace:*"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "web-ext": "^10.10.0"
   }
 }
