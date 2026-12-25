@@ -232,3 +232,22 @@ test("only visible tokens can be targeted", async () => {
   documents.get(thug!).isOwner = false;
   await expect(call("target_tokens", { tokenUuids: [red, thug] })).rejects.toThrow("can see");
 });
+
+test("calls that arrive together run one after the other, also after one that fails", async () => {
+  env.game.system.id = "pf2e";
+  combat.round = 1;
+  combat.turns = ["a", "b", "c"].map((id) => ({ id, name: id, initiative: 1, isOwner: true }));
+  combat.nextTurn = async () => {
+    const next = combat.turn + 1;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    combat.turn = next;
+  };
+  env.game.combat = combat;
+  const [one, failed, two] = await Promise.allSettled([
+    call("advance_combat", { action: "next_turn" }),
+    call("target_tokens", { tokenUuids: ["Token.nobody"] }),
+    call("advance_combat", { action: "next_turn" }),
+  ]);
+  expect([one.status, failed.status, two.status]).toEqual(["fulfilled", "rejected", "fulfilled"]);
+  expect(combat.turn).toBe(2);
+});

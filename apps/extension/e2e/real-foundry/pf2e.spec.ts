@@ -31,6 +31,9 @@ test("a fight with the sheet's own strikes, damage and saves", async ({ page, ru
   const fight = await run("start_combat", { tokenUuids: [heroToken, goblinToken] });
   expect(fight).toMatchObject({ started: true, round: 1, waitingForInitiative: [] });
   expect(await run("advance_combat", { action: "next_round" })).toMatchObject({ round: 2 });
+  // Both turns, asked for at once: each has to count.
+  const turns = [1, 2].map(() => run("advance_combat", { action: "next_turn" }));
+  expect((await Promise.all(turns)).at(-1)).toMatchObject({ round: 3 });
 
   // An ogre fills four squares, so its middle is further away than its edge.
   await run("place_tokens", { tokens: [{ actorUuid: await find(run, "Actor", "Ogre Warrior"), column: 5, row: 5 }] });
