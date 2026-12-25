@@ -393,6 +393,26 @@ export const tools = {
     input: z.object({}),
     annotations: read,
   },
+  list_dialogs: {
+    description:
+      "See the pop-up windows open in the user's tab that want an answer: their text, fields and buttons. Also gives the result of an earlier call that a window held up.",
+    input: z.object({}),
+    annotations: read,
+  },
+  answer_dialog: {
+    description:
+      "Fill in a pop-up window and press one of its buttons, or close it. Answer windows your own calls opened as the user's request implies. Ask the user first if the choice is theirs, if it deletes something, or if you did not open the window. Effects cannot always be undone.",
+    input: z.object({
+      window: z.string().optional().describe("From list_dialogs; may be left out when only one is open"),
+      fields: z
+        .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))
+        .default({})
+        .describe('New values by field label, e.g. {"Situational Bonus": "1d4"}. Fields left out keep their value'),
+      button: z.string().optional().describe("Label of the button to press"),
+      close: z.boolean().default(false).describe("Close the window without answering, which usually cancels"),
+    }),
+    annotations: overwrite,
+  },
   recent_chat: {
     description: "Read recent chat messages the user can see, oldest first.",
     input: z.object({ limit: z.number().int().min(1).max(100).default(20) }),

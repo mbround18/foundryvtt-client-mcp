@@ -190,3 +190,36 @@ test("casting takes slots and focus points, and leaves effects", async ({ page, 
   expect(await cast("Lay on Hands")).toMatchObject({ left: "0 focus points" });
   await expect(cast("Lay on Hands")).rejects.toThrow(/no focus points/);
 });
+
+test("pop-up windows can be read and answered", async ({ page, run }) => {
+  const assurance = await find(run, "Item", "Assurance");
+  const trained = (...skills: string[]) =>
+    run("create_document", {
+      documentName: "Actor",
+      data: { name: "Asked", type: "character", system: { skills: Object.fromEntries(skills.map((s) => [s, { rank: 1 }])) } },
+    });
+  // This feat asks for a skill before it is added: with buttons for a few, in a searchable list for many.
+  const { uuid: hero } = await trained("acrobatics", "arcana");
+  const few = await run("add_from_compendium", { actorUuid: hero, sourceUuids: [assurance] });
+  expect(few).toMatchObject({ unfinished: expect.any(String), dialogs: [{ title: "Assurance", fields: [], buttons: ["Acrobatics", "Arcana"] }] });
+  expect(await run("answer_dialog", { button: "Arcana" })).toMatchObject({ dialogs: [], finished: [{ tool: "add_from_compendium" }] });
+  expect(await page.evaluate(`fromUuidSync("${hero}").itemTypes.feat[0].name`)).toBe("Assurance (Arcana)");
+  await run("undo_last_change");
+
+  const { uuid: expert } = await trained(
+    "acrobatics", "arcana", "athletics", "crafting", "deception", "diplomacy", "intimidation", "medicine", "nature", "occultism", "stealth",
+  );
+  const { dialogs: [many] } = await run("add_from_compendium", { actorUuid: expert, sourceUuids: [assurance] });
+  expect(many).toMatchObject({ fields: [{ label: "Select", value: null, options: expect.arrayContaining(["Acrobatics", "Stealth"]) }], buttons: ["Save"] });
+  await expect(run("answer_dialog", { fields: { Select: "Juggling" }, button: "Save" })).rejects.toThrow(/Occultism/);
+  expect(await run("answer_dialog", { fields: { Select: "Stealth" }, button: "Save" })).toMatchObject({ dialogs: [], finished: [{}] });
+  expect(await page.evaluate(`fromUuidSync("${expert}").itemTypes.feat[0].name`)).toBe("Assurance (Stealth)");
+
+  await page.evaluate(`void fromUuidSync("${hero}").perception.roll({ skipDialog: false })`);
+  await page.waitForSelector(".check-modifiers-content");
+  const { dialogs: [check] } = await run("list_dialogs");
+  expect(check.fields).toContainEqual({ label: "Untrained Proficiency +0", type: "checkbox", value: true });
+  const messages = await page.evaluate("game.messages.size") as number;
+  await run("answer_dialog", { button: check.buttons.at(-1) });
+  expect(await page.evaluate("game.messages.size")).toBe(messages + 1);
+});

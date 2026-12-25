@@ -155,3 +155,16 @@ test("checks, saves and death saves", async ({ page, run }) => {
   const death = await run("roll_check", { actorUuid: uuid, kind: "death_save", modifiers: [{ label: "Test", value: 9 }] });
   expect(death.successes + death.failures + death.hitPoints).toBeGreaterThan(0);
 });
+
+test("the roll window can be filled in and answered", async ({ page, run }) => {
+  const { uuid } = await run("create_document", { documentName: "Actor", data: { name: "Asked", type: "character" } });
+  await page.evaluate(`void fromUuidSync("${uuid}").rollAbilityCheck({ ability: "str" })`);
+  await page.waitForSelector("dialog.roll-configuration, .roll-configuration");
+  // A new world also shows the system's own welcome window.
+  const { dialogs } = await run("list_dialogs");
+  const ask = dialogs.find((d: any) => d.title === "Strength Ability Check");
+  expect(ask).toMatchObject({ fields: [{ label: "Situational Bonus?" }, { label: "Roll Mode" }], buttons: ["Advantage", "Normal", "Disadvantage"] });
+  const answer = await run("answer_dialog", { window: ask.window, fields: { "Situational Bonus?": "7" }, button: "Advantage" });
+  expect(answer.stillOpen).toBeUndefined();
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toMatch(/2d20.*7/);
+});

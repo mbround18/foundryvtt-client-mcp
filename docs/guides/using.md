@@ -67,6 +67,18 @@ map file, or make the scene in Foundry, open it, and ask Claude to place the tok
 In Savage Worlds, a character with Level Headed or Quick picks an action card in a Foundry window, and Claude waits for that
 before starting the round.
 
+## Pop-up windows
+
+Foundry and its game systems sometimes ask something in a window, such as which bonus to add or which option a feat gives. Claude
+can read these windows, fill them in and press their buttons:
+
+- *"What is that window asking?"*
+- *"Close all of those."*
+- *"Pick longsword and confirm."*
+
+If something Claude does opens a window, it answers from what you asked for, and checks with you when the choice is yours. Sheets,
+Foundry's own settings windows and password fields are left alone. What a window does cannot always be undone.
+
 ## Import a map file
 
 - *"Import ~/maps/Outriders.dd2vtt and put my group by the gate."*

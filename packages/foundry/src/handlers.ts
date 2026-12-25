@@ -3,6 +3,7 @@ import { canRead, owned, readable, statusesOf } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
 import { d20Handlers } from "./d20.ts";
 import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
+import { dialogHandlers } from "./dialogs.ts";
 import type { FoundryEnv } from "./env.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { describeFields } from "./schema.ts";
@@ -37,6 +38,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
+    ...dialogHandlers(env, undo),
 
     foundry_status() {
       const { user } = game;

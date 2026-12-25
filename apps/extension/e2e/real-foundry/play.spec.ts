@@ -165,3 +165,23 @@ test("a map file becomes a lit scene with walls and doors, and undo removes it",
   expect(await run("move_token", { tokenUuid: placed[0].uuid, down: 2 })).toMatchObject({ column: 9, row: 5 });
   expect(await run("list_tokens")).toMatchObject([{ column: 9, row: 5 }]);
 });
+
+test("windows of both kinds can be answered", async ({ page, run }) => {
+  const { uuid } = await create(run, "Actor", { name: "Asked", type: "character" });
+  await page.evaluate(`void fromUuidSync("${uuid}").rollAttribute("agility")`);
+  await page.waitForSelector(".roll-dialog");
+  const messages = await page.evaluate("game.messages.size") as number;
+  expect(await run("answer_dialog", { fields: { "Multi-Action Penalty": "-2" }, button: "Roll" })).toMatchObject({ dialogs: [] });
+  expect(await page.evaluate("game.messages.size")).toBe(messages + 1);
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toMatch(/-\s*2/);
+
+  // Many modules still use the older kind.
+  await page.evaluate(`void new foundry.appv1.api.Dialog({
+    title: "Old", content: "<p>Sure?</p><label>Why <input name='why'></label>",
+    buttons: { ok: { label: "OK", callback: (html) => { globalThis.why = html.find("[name=why]").val(); } } },
+  }).render(true)`);
+  await page.waitForSelector(".dialog-button");
+  expect(await run("list_dialogs")).toMatchObject({ dialogs: [{ title: "Old", text: expect.stringContaining("Sure?"), buttons: ["OK"] }] });
+  await run("answer_dialog", { fields: { Why: "because" }, button: "OK" });
+  expect(await page.evaluate("globalThis.why")).toBe("because");
+});
