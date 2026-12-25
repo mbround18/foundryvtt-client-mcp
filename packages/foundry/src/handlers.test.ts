@@ -228,6 +228,14 @@ test("tokens: unseen ones are left out, walls and pause stop movement", async ()
   ]);
   expect(await call("list_tokens", { distanceFrom: "Token.mine" })).toMatchObject([{ name: "mine" }, { distance: "3 in" }]);
   await expect(call("list_tokens", { distanceFrom: "Token.lurker" })).rejects.toThrow("not a token the user can see");
+  // On squares, a creature two squares wide is next to whoever stands beside it.
+  const [, orc] = scene.tokens as any[];
+  Object.assign(mine, { width: 1, height: 1 });
+  Object.assign(orc, { width: 2, height: 2 });
+  Object.assign(orc._source, { x: 200, y: 100 });
+  Object.assign(env.canvas.grid, { isSquare: true, getCenterPoint: ({ i, j }: any) => ({ x: j * 100 + 50, y: i * 100 + 50 }) });
+  expect(await call("list_tokens", { distanceFrom: "Token.mine" })).toMatchObject([{}, { distance: "1 in" }]);
+  expect(await call("list_tokens", { distanceFrom: "Token.orc" })).toMatchObject([{ distance: "1 in" }, {}]);
   // The token is still sliding into place from an earlier move, so its x and centre are 20 behind.
   expect(await call("move_token", { tokenUuid: "Token.mine", right: 2 })).toEqual({ completed: true, column: 3, row: 2 });
   expect(mine.object.checkCollision.mock.calls[0]![0]).toEqual({ x: 350, y: 250 });

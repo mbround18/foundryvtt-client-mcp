@@ -35,3 +35,10 @@ export async function owned(env: FoundryEnv, uuid: string): Promise<any> {
   if (!doc.isOwner) throw new Error(`This user can see ${doc.name ?? uuid} but does not own it, so cannot change it.`);
   return doc;
 }
+
+/** Everything that ails someone. Pathfinder keeps conditions as items, some with a value such as "frightened 2". */
+export function statusesOf(actor: any): string[] {
+  const conditions: any[] = actor.conditions?.active ?? [];
+  const named = conditions.map((c) => (c.slug === "persistent-damage" ? c.name.toLowerCase() : c.value ? `${c.slug} ${c.value}` : c.slug));
+  return [...new Set<string>([...(actor.statuses ?? []), ...named])];
+}

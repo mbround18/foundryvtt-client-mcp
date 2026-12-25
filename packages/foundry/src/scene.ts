@@ -21,6 +21,22 @@ export async function showScene({ canvas }: FoundryEnv, scene: any, activate: bo
 export const topLeftOf = (grid: any, column: number, row: number): { x: number; y: number } =>
   grid.isGridless ? { x: column * grid.sizeX, y: row * grid.sizeY } : grid.getTopLeftPoint({ i: row, j: column });
 
+/** How far apart two tokens are, given their saved positions: between the nearest squares, as large creatures fill several. */
+export function distanceBetween(grid: any, a: any, b: any): number {
+  if (!grid.isSquare) return grid.measurePath([a, b].map((t) => t.getCenterPoint(t._source))).distance;
+  const [from, to] = [a, b].map((t) => {
+    const { column, row } = squareAt(grid, t._source);
+    const [right, bottom] = [column + Math.max(1, Math.ceil(t.width)) - 1, row + Math.max(1, Math.ceil(t.height)) - 1];
+    return { column, row, right, bottom, elevation: t._source.elevation ?? 0 };
+  }) as [any, any];
+  const nearest = (start: number, end: number, otherStart: number, otherEnd: number) =>
+    end < otherStart ? [end, otherStart] : otherEnd < start ? [start, otherEnd] : [start, start];
+  const columns = nearest(from.column, from.right, to.column, to.right);
+  const rows = nearest(from.row, from.bottom, to.row, to.bottom);
+  const point = (i: 0 | 1, { elevation }: any) => ({ ...grid.getCenterPoint({ i: rows[i], j: columns[i] }), elevation });
+  return grid.measurePath([point(0, from), point(1, to)]).distance;
+}
+
 export function squareAt(grid: any, { x, y }: { x: number; y: number }): { column: number; row: number } {
   if (grid.isGridless) return { column: Math.floor(x / grid.sizeX), row: Math.floor(y / grid.sizeY) };
   const { i, j } = grid.getOffset({ x, y });

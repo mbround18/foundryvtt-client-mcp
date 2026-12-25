@@ -1,12 +1,12 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
-import { canRead, owned, readable } from "./access.ts";
+import { canRead, owned, readable, statusesOf } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
 import { d20Handlers } from "./d20.ts";
 import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { describeFields } from "./schema.ts";
-import { squareAt } from "./scene.ts";
+import { distanceBetween, squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
 import { swadeHandlers } from "./swade.ts";
 import { recorder, type History } from "./undo.ts";
@@ -317,14 +317,19 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         });
     },
 
-    async set_status({ actorUuid, status, active }) {
+    async set_status({ actorUuid, status, active, value }) {
       const actor = await owned(env, actorUuid);
       const known = Object.values(CONFIG.statusEffects) as any[];
       if (!known.some((s) => s.id === status)) {
         throw new Error(`No status "${status}". This game has: ${known.map((s) => s.id).join(", ")}`);
       }
+      const conditions = game.system.id === "pf2e" && game.pf2e.ConditionManager;
+      if (value !== undefined && !(active && conditions && conditions.getCondition(status)?.value)) {
+        throw new Error(`${status} takes no value here. Nothing was changed.`);
+      }
       await actor.toggleStatusEffect(status, { active });
-      return { actor: actor.name, statuses: [...actor.statuses] };
+      if (value !== undefined) await conditions.updateConditionValue(actor.getCondition(status).id, actor, value);
+      return { actor: actor.name, statuses: statusesOf(actor) };
     },
 
     list_tokens({ distanceFrom }) {
@@ -334,14 +339,10 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       const seen: any[] = [...canvas.scene.tokens].filter((t: any) => t.isOwner || t.object?.isVisible);
       const from = seen.find((t) => t.uuid === distanceFrom);
       if (distanceFrom && !from) throw new Error(`${distanceFrom} is not a token the user can see on this scene.`);
-      const centre = (t: any) => t.getCenterPoint(savedPosition(t));
-      const distance = (t: any) => {
-        const measured = canvas.grid.measurePath([centre(from), centre(t)]).distance;
-        return `${Math.round(measured * 10) / 10} ${canvas.scene.grid.units}`.trim();
-      };
+      const distance = (t: any) => `${Math.round(distanceBetween(canvas.grid, from, t) * 10) / 10} ${canvas.scene.grid.units}`.trim();
       return seen.map((t) => {
         const named = t.isOwner || t.displayName === modes.HOVER || t.displayName === modes.ALWAYS;
-        const statuses: string[] = [...(t.actor?.statuses ?? [])];
+        const statuses = t.actor ? statusesOf(t.actor) : [];
         const tracked = new Set([t.bar1?.attribute, t.bar2?.attribute, ...ALWAYS_TRACKED].filter(Boolean));
         const resources = t.isOwner ? [...tracked].map((alternative) => t.getBarAttribute("bar1", { alternative })).filter(Boolean) : [];
         return {

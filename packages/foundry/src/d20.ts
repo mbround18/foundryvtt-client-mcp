@@ -1,5 +1,5 @@
 import type { ToolHandlers, ToolInput } from "@foundryvtt-client-mcp/contract";
-import { owned, readable } from "./access.ts";
+import { owned, readable, statusesOf } from "./access.ts";
 import { dnd5e } from "./dnd5e.ts";
 import type { FoundryEnv } from "./env.ts";
 import { pf2e } from "./pf2e.ts";
@@ -141,7 +141,7 @@ export function d20Handlers(
       } finally {
         undo.record(`damage to ${target.name}`, changes());
       }
-      return { target: target.name, before, after: hp(), statuses: [...actor.statuses], ...advice };
+      return { target: target.name, before, after: hp(), statuses: statusesOf(actor), ...advice };
     },
   };
 }

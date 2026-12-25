@@ -46,8 +46,22 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
     return found;
   }
 
+  /** The ranks a spell is prepared at, spent or not. A cleric's divine font, for one, holds Heal at their highest rank only. */
+  function preparedAt(spell: any, unspent = false): number[] {
+    const { spellcasting: entry } = spell;
+    if (!entry?.isPrepared || entry.isFlexible || spell.isCantrip || spell.isFocusSpell) return [];
+    const { id } = spell.original ?? spell;
+    const holds = (rank: number) => entry.system.slots?.[`slot${rank}`]?.prepared?.some((p: any) => p.id === id && !(unspent && p.expended));
+    return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(holds);
+  }
+
+  function usualRank(spell: any): number {
+    const ranks = preparedAt(spell);
+    return ranks.length && !ranks.includes(spell.rank) ? ranks[0]! : spell.rank;
+  }
+
   /** The rank a spell is cast at. The sheet offers the same ones, though the system would take any. */
-  function rankOf(spell: any, level = spell.rank) {
+  function rankOf(spell: any, level = usualRank(spell)) {
     if (level === spell.rank) return level;
     const { name, baseRank, rank, spellcasting } = spell;
     if (level < baseRank) throw new Error(`${name} is a rank ${baseRank} spell, so it can't be cast at rank ${level}.`);
@@ -113,7 +127,7 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
         const facts = {
           outcome: outcomeOf(mustRoll(roll)),
           dying: actor.system.attributes.dying.value,
-          next: "The sheet is unchanged. The dying value goes down 2 on a critical success and 1 on a success, up 1 on a failure and 2 on a critical failure.",
+          next: "The sheet is unchanged. The dying value goes down 2 on a critical success and 1 on a success, up 1 on a failure and 2 on a critical failure. Use set_status: a new value, or off at 0, which also raises wounded by 1.",
         };
         return { rolled: "Recovery check", roll, facts };
       }
@@ -180,7 +194,9 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
       const rank = rankOf(spell, level);
       const price = cost(spell, rank);
       if (price && price.left() < price.needs) {
-        throw new Error(`${actor.name} has ${price.left() || "no"} ${price.what} left for ${label}, and needs ${price.needs}. Nothing was cast.`);
+        const others = preparedAt(spell, true);
+        const instead = others.length ? ` It is still prepared at rank ${others.join(" and ")}.` : "";
+        throw new Error(`${actor.name} has ${price.left() || "no"} ${price.what} left for ${label}, and needs ${price.needs}.${instead} Nothing was cast.`);
       }
       const { message } = await posting(
         visibility,
@@ -258,9 +274,14 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
         rollOptions: new Set([...rolled.filter((o) => !/^(?:self|target)(?::|$)/.test(o)), ...origin, ...hurt.getSelfRollOptions()]),
         outcome: context?.outcome,
       });
-      const { hp, dying } = actor.system.attributes;
-      if (heal || actor.type !== "character" || hp.value > 0 || dying?.value) return;
-      return { next: "The sheet does not mark them as dying by itself. Unless the damage was nonlethal, turn on the status dying, which starts at 1. It is 2 after a critical hit or critically failed save, plus their wounded value: set system.value.value on the condition item." };
+      const { hp, dying, wounded } = actor.system.attributes;
+      if (actor.type !== "character") return;
+      const hurtBefore = wounded?.value ?? 0;
+      if (hp.value > 0 && dying?.value) {
+        return { next: `They are no longer dying, but the sheet does not change that by itself. Use set_status to turn dying off, and wounded on with value ${hurtBefore + 1}.` };
+      }
+      if (heal || hp.value > 0 || dying?.value) return;
+      return { next: `The sheet does not mark them as dying by itself. Unless the damage was nonlethal, use set_status to turn dying on with value ${1 + hurtBefore}, or ${2 + hurtBefore} after a critical hit or critically failed save.` };
     },
   };
 }

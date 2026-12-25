@@ -224,6 +224,7 @@ test("bennies run out, and statuses must exist", async () => {
   await call("set_status", { actorUuid: "Actor.red", status: "prone", active: true });
   expect(actor.toggleStatusEffect).toHaveBeenCalledWith("prone", { active: true });
   await expect(call("set_status", { actorUuid: "Actor.red", status: "sleepy", active: true })).rejects.toThrow("prone, shaken");
+  await expect(call("set_status", { actorUuid: "Actor.red", status: "prone", active: true, value: 2 })).rejects.toThrow("takes no value");
 });
 
 test("combat leaves out hidden combatants, even on their turn", async () => {

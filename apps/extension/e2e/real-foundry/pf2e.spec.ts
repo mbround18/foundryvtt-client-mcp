@@ -32,6 +32,11 @@ test("a fight with the sheet's own strikes, damage and saves", async ({ page, ru
   expect(fight).toMatchObject({ started: true, round: 1, waitingForInitiative: [] });
   expect(await run("advance_combat", { action: "next_round" })).toMatchObject({ round: 2 });
 
+  // An ogre fills four squares, so its middle is further away than its edge.
+  await run("place_tokens", { tokens: [{ actorUuid: await find(run, "Actor", "Ogre Warrior"), column: 5, row: 5 }] });
+  const near = await run("list_tokens", { distanceFrom: heroToken });
+  expect(near.find((t: any) => t.name === "Ogre Warrior").distance).toBe("5 ft");
+
   // A dagger has to be drawn first.
   await expect(run("roll_attack", { actorUuid: hero, attack: "Dagger" })).rejects.toThrow(/not in hand/);
   await page.evaluate(`fromUuidSync("${hero}").itemTypes.weapon[0].update({ "system.equipped": { carryType: "held", handsHeld: 1 } })`);
@@ -64,8 +69,27 @@ test("a fight with the sheet's own strikes, damage and saves", async ({ page, ru
   expect(down).toMatchObject({ before: { value: 1, max: 10 }, after: { value: 0 }, next: expect.stringContaining("dying") });
   await run("undo_last_change");
   expect(await hitPoints(run, hero)).toBe(1);
-  await run("set_status", { actorUuid: hero, status: "dying", active: true });
-  expect(await run("roll_check", { actorUuid: hero, kind: "death_save" })).toMatchObject({ rolled: "Recovery check", outcome: expect.any(String), dying: expect.any(Number) });
+  expect(await run("set_status", { actorUuid: goblin, status: "frightened", active: true, value: 2 })).toMatchObject({ statuses: ["frightened 2"] });
+  expect(await run("set_status", { actorUuid: goblin, status: "frightened", active: true, value: 1 })).toMatchObject({ statuses: ["frightened 1"] });
+  await expect(run("set_status", { actorUuid: goblin, status: "prone", active: true, value: 2 })).rejects.toThrow(/takes no value/);
+  expect((await run("list_tokens")).find((t: any) => t.uuid === goblinToken).statuses).toEqual(["frightened 1"]);
+  expect((await run("set_status", { actorUuid: hero, status: "dying", active: true, value: 2 })).statuses).toEqual(expect.arrayContaining(["dying 2", "unconscious"]));
+  expect(await run("roll_check", { actorUuid: hero, kind: "death_save" })).toMatchObject({ rolled: "Recovery check", outcome: expect.any(String), dying: 2 });
+  // Healing does not end dying by itself, so the answer says what to do.
+  await run("add_from_compendium", { actorUuid: hero, sourceUuids: [await find(run, "Item", "Heal")] });
+  const cleric = await run("create_document", {
+    documentName: "Item", parentUuid: hero,
+    data: { name: "Font", type: "spellcastingEntry", system: { tradition: { value: "divine" }, prepared: { value: "prepared" }, ability: { value: "wis" } } },
+  });
+  const heal = await page.evaluate(`(({ id, uuid }) => ({ id, uuid }))(fromUuidSync("${hero}").itemTypes.spell[0])`) as any;
+  await run("update_document", { uuid: heal.uuid, changes: { "system.location.value": cleric.uuid.split(".").at(-1) } });
+  await run("update_document", { uuid: cleric.uuid, changes: { "system.slots.slot3": { max: 1, prepared: [{ id: heal.id, expended: false }] } } });
+  await expect(run("cast_spell", { actorUuid: hero, spell: "Heal", level: 1 })).rejects.toThrow(/still prepared at rank 3/);
+  expect(await run("cast_spell", { actorUuid: hero, spell: "Heal" })).toMatchObject({ level: 3, left: "0 rank 3 preparations" });
+  const cure = await run("roll_attack_damage", { actorUuid: hero, attack: "Heal" });
+  expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toContain("3d8");
+  const back = await run("apply_rolled_damage", { targetUuid: heroToken, messageUuid: cure.messageUuid, healing: true });
+  expect(back.next).toMatch(/turn dying off, and wounded on with value 1/);
 });
 
 test("spells, healing and checks", async ({ page, run }) => {
@@ -73,8 +97,9 @@ test("spells, healing and checks", async ({ page, run }) => {
   const priest = await run("place_tokens", { tokens: [{ actorUuid: await find(run, "Actor", "Acolyte of Nethys"), column: 4, row: 4 }] });
   const token = priest.placed[0].uuid;
   const actorUuid = (await run("list_tokens"))[0].actorUuid;
-  expect(await run("roll_check", { actorUuid, check: "Perception", dc: 1 })).toMatchObject({ outcome: expect.stringMatching(/success/) });
-  expect(await run("roll_check", { actorUuid, kind: "save", check: "Will", dc: 60 })).toMatchObject({ outcome: "critical failure" });
+  // A natural 1 or 20 shifts the outcome a step, so these DCs are far out of reach.
+  expect(await run("roll_check", { actorUuid, check: "Perception", dc: -20 })).toMatchObject({ outcome: expect.stringMatching(/success/) });
+  expect(await run("roll_check", { actorUuid, kind: "save", check: "Will", dc: 60 })).toMatchObject({ outcome: expect.stringMatching(/failure/) });
   await expect(run("roll_check", { actorUuid, check: "Juggling" })).rejects.toThrow(/perception/);
 
   const { uuid: hero } = await run("create_document", { documentName: "Actor", data: { name: "Caster", type: "character" } });

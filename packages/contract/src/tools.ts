@@ -305,7 +305,12 @@ export const tools = {
   },
   set_status: {
     description: "Turn a status such as prone, shaken or stunned on or off for an actor the user owns. An unknown status is answered with the list this game has. \"dead\" takes someone out of a fight in most systems.",
-    input: z.object({ actorUuid: uuid, status: z.string().describe("Status id"), active: z.boolean() }),
+    input: z.object({
+      actorUuid: uuid,
+      status: z.string().describe("Status id"),
+      active: z.boolean(),
+      value: z.number().int().min(1).max(10).optional().describe("Pathfinder: for a condition that has one, e.g. 2 for frightened 2"),
+    }),
     annotations: overwrite,
   },
   search_settings: {
