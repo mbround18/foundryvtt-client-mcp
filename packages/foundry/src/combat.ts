@@ -146,9 +146,13 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
         }
         const data = [];
         for (const { actorUuid, ...spot } of spots) {
-          data.push((await actors.get(actorUuid).getTokenDocument(spot, { parent: scene })).toObject());
+          const token = (await actors.get(actorUuid).getTokenDocument(spot, { parent: scene })).toObject();
+          data.push({ ...token, _id: env.foundry.utils.randomID() });
         }
-        placed.push(...(await scene.createEmbeddedDocuments("Token", data)));
+        placed.push(...(await scene.createEmbeddedDocuments("Token", data, { keepId: true })));
+        // Foundry does not always answer in the order asked, and tokens can share a name.
+        const order = data.map((d) => d._id);
+        placed.sort((a, b) => order.indexOf(a._id) - order.indexOf(b._id));
       } finally {
         // Undo works backwards, so the tokens go before the actors they stand for.
         const made = [...copied, ...placed];

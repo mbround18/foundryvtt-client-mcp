@@ -6,6 +6,7 @@ import type { History } from "./undo.ts";
 let env: any;
 let combat: any;
 let history: History;
+let nextId = 0;
 let dialogs: Map<string, (...args: any[]) => void>;
 const documents = new Map<string, any>();
 
@@ -67,7 +68,7 @@ beforeEach(() => {
         const token = doc("Token", d.name, { ...d, parent: scene, actorId: d.actorId, actor: documents.get(`Actor.${d.actorId}`) });
         scene.tokens.push(token);
         return token;
-      }),
+      }).reverse(), // Foundry does not promise to keep the order.
     ),
     activate: vi.fn(),
     view: vi.fn(),
@@ -81,7 +82,7 @@ beforeEach(() => {
   const creates = (made: any) => ({ documentClass: { canUserCreate: () => true, create: vi.fn(async () => made) } });
   env = {
     game: { ready: true, user: { isGM: true }, system: { id: "swade" }, combat: null, i18n: { localize: (k: string) => k }, packs: new Map() },
-    foundry: { utils: { fromUuid: async (uuid: string) => documents.get(uuid) } },
+    foundry: { utils: { fromUuid: async (uuid: string) => documents.get(uuid), randomID: () => `id${nextId++}` } },
     CONFIG: { Scene: creates(scene), Token: creates(null), Combat: { documentClass: { create: vi.fn(async () => (env.game.combat = combat)) } } },
     CONST: { GRID_TYPES: { SQUARE: 1 } },
     Hooks: { on: (name: string, fn: any) => (dialogs.set(name, fn), 1), off: (name: string) => dialogs.delete(name) },
@@ -125,7 +126,7 @@ test("a new scene waits for the one still loading, and says so if Foundry does n
 });
 
 test("tokens go on their square, and none are placed if one is off the map", async () => {
-  await place();
+  expect((await place()).map((uuid) => documents.get(uuid).actorId)).toEqual(["red", "thug"]);
   const { scene } = env.canvas;
   expect(scene.createEmbeddedDocuments.mock.calls[0][1]).toMatchObject([{ x: 100, y: 200, hidden: false }, { x: 500, y: 200, hidden: true }]);
   expect(history).toHaveLength(1);
