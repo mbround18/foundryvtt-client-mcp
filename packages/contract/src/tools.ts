@@ -38,8 +38,16 @@ const read = { readOnlyHint: true, openWorldHint: false };
 const add = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const overwrite = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
-/** Things only some games can do. A tool that names one is offered only while the connected game reports it. */
-export type Feature = "map-import" | "d20-rules" | "game-master" | "file-upload";
+/** What only some games or users have. A tool that names one is offered only while the connected game reports it. */
+export type Feature =
+  | "map-import"
+  | "d20-rules"
+  | "savage-worlds"
+  | "game-master"
+  | "create-scenes"
+  | "place-tokens"
+  | "browse-files"
+  | "file-upload";
 
 export type ToolSpec = {
   description: string;
@@ -202,11 +210,13 @@ export const tools = {
       ...rollOptions,
     }),
     annotations: add,
+    feature: "savage-worlds",
   },
   roll_damage: {
     description: "Savage Worlds only: roll a weapon's or power's damage into chat, visible to the table. Set raise if the attack hit with a raise. Follow with apply_damage if the user owns the target.",
     input: z.object({ itemUuid: uuid, raise: z.boolean().default(false), ...rollOptions }),
     annotations: add,
+    feature: "savage-worlds",
   },
   apply_damage: {
     description:
@@ -218,18 +228,21 @@ export const tools = {
       soak: z.enum(["no", "benny", "gm_benny"]).optional().describe("Spend a benny on a Vigor roll to avoid wounds: the character's own, or the GM's"),
     }),
     annotations: overwrite,
+    feature: "savage-worlds",
   },
   reload_weapon: {
     description:
       "Savage Worlds only: reload a weapon the way its sheet button does, using up spare ammunition or power points if the game counts those. Needs the Ammo Management setting. Only when the user asks.",
     input: z.object({ weaponUuid: uuid }),
     annotations: overwrite,
+    feature: "savage-worlds",
   },
   spend_benny: {
     description:
       "Savage Worlds only: spend one of the character's bennies, announced in chat. Only when the user asks. To reroll with a benny the user clicks the reroll button on the chat card, which spends it.",
     input: z.object({ actorUuid: uuid }),
     annotations: overwrite,
+    feature: "savage-worlds",
   },
   roll_check: {
     description:
@@ -339,6 +352,7 @@ export const tools = {
       activate: z.boolean().default(false).describe("Also move every player to it. Only when the user asks"),
     }),
     annotations: add,
+    feature: "create-scenes",
   },
   import_map: {
     description:
@@ -368,6 +382,7 @@ export const tools = {
         .max(50),
     }),
     annotations: add,
+    feature: "place-tokens",
   },
   target_tokens: {
     description: "Mark tokens as the user's targets, replacing the current ones; an empty list clears them. Attack rolls count the target's range, cover and defences.",
@@ -382,6 +397,7 @@ export const tools = {
       begin: z.boolean().default(true).describe("False to set up and roll initiative without starting round 1"),
     }),
     annotations: add,
+    feature: "game-master",
   },
   advance_combat: {
     description:
@@ -508,6 +524,7 @@ export const tools = {
       limit: z.number().int().min(1).max(500).default(100),
     }),
     annotations: read,
+    feature: "browse-files",
   },
   upload_files: {
     description:

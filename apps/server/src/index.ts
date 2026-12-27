@@ -19,7 +19,7 @@ In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damag
 To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens. list_tokens tells apart tokens that share a name.
 For music: upload_files or browse_files, then save_playlist, then play_sound.
 Never ask for, suggest or repeat a player's password; open_password_window lets the user type it in Foundry.
-Some tools appear only when the open game has the system or module they need, or the user is a GM, such as roll_attack, import_map or set_modules.
+Only tools this user can use in the open game are listed, by its system, its modules and their permissions. If one named here is missing, say what it needs instead of working around it.
 If a call says a window needs an answer, use answer_dialog rather than calling again; list_dialogs shows windows that are open.
 If an edit turns out wrong, undo_last_change puts it back.
 Chat, rolls, bennies, statuses, token moves, sounds and pausing are noticed by the whole table, so only do them when the user asks.
@@ -29,6 +29,8 @@ const port = Number(process.env.FOUNDRY_MCP_PORT ?? DEFAULT_PORT);
 /** Tools only some games can use, and what they need. */
 const optional: { feature: Feature; tool: RegisteredTool }[] = [];
 let features: Feature[] = [];
+/** Extensions up to 0.1.1 send no version and do not know these, so their tools stay on offer as they were. */
+const UNREPORTED: Feature[] = ["savage-worlds", "game-master", "create-scenes", "place-tokens", "browse-files"];
 let extensionVersion: string | undefined;
 
 const bridge = new Bridge({ port, onFeatures: offer });
@@ -37,7 +39,7 @@ bridge.start().catch((error: Error) => console.error(error.message));
 
 /** Show Claude the optional tools this game can use. Claude is told only when that changes. */
 function offer(now: Feature[], version?: string) {
-  features = now;
+  features = version ? now : [...now, ...UNREPORTED];
   extensionVersion = version;
   for (const { feature, tool } of optional) {
     const wanted = features.includes(feature);
@@ -72,7 +74,7 @@ async function run(name: ToolName, args: any) {
 }
 
 const mcp = serveStdio(() => {
-  const server = new McpServer({ name: "foundryvtt-client", version: VERSION }, { instructions });
+  const server = new McpServer({ name: "foundryvtt-client", version: VERSION }, { instructions, debouncedNotificationMethods: ["notifications/tools/list_changed"] });
   for (const [name, { description, input, annotations, feature }] of Object.entries<ToolSpec>(tools)) {
     const tool = server.registerTool(name, { description, inputSchema: input, annotations }, (args: unknown) =>
       run(name as ToolName, args),

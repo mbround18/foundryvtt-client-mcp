@@ -46,7 +46,7 @@ beforeEach(() => {
 });
 
 test("the tools are offered in D&D 5e and Pathfinder 2e only", async () => {
-  for (const [id, features] of [["dnd5e", ["d20-rules"]], ["pf2e", ["d20-rules"]], ["swade", []]] as const) {
+  for (const [id, features] of [["dnd5e", ["d20-rules"]], ["pf2e", ["d20-rules"]], ["swade", ["savage-worlds"]]] as const) {
     env.game.system = { id, title: id };
     expect(listFeatures(env)).toEqual(features);
   }

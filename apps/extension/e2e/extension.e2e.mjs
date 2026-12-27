@@ -172,13 +172,16 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
 
   // A tool that needs a module comes and goes with the game that has it, and Claude is told.
   assert.ok(!(await mcp.names()).includes("import_map"));
-  assert.equal(mcp.toolChanges(), 0);
+  assert.ok((await mcp.names()).includes("roll_trait"));
+  assert.ok(!(await mcp.names()).includes("start_combat"), "only a GM can start a combat");
+  assert.equal(mcp.toolChanges(), 1);
   const second = await startSession();
   await driver.switchTo().window(gameTab);
   await driver.get(`${base}/game?maps`);
   for (const session of [mcp, second]) {
     await driver.wait(async () => (await session.names()).includes("import_map"), 10_000);
     await driver.wait(async () => (await session.names()).includes("upload_files"), 10_000);
+    assert.ok((await session.names()).includes("browse_files"));
     assert.equal(session.toolChanges(), 2);
   }
   // As large as real maps get, and through both sessions.

@@ -1,5 +1,5 @@
 // Runs in the page's own world, the only place Foundry's `game` object is reachable.
-import { addPasswordButton, listFeatures, runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
+import { addPasswordButton, listFeatures, runTool, watchFeatures, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
 import { listen, post, type ToPage } from "./messages.ts";
 
 declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown, Hooks: unknown, DDImporter: unknown;
@@ -31,7 +31,15 @@ const history: History = [];
 async function ready() {
   while (typeof game === "undefined" || !foundryEnv().game?.ready) await new Promise((resolve) => setTimeout(resolve, 250));
 }
-void ready().then(() => signal.aborted || addPasswordButton(foundryEnv(), signal));
+void ready().then(() => {
+  if (signal.aborted) return;
+  addPasswordButton(foundryEnv(), signal);
+  // The extension asks once and takes any later answer to the same question as news.
+  watchFeatures(foundryEnv(), signal, (result) => {
+    if (asked) post({ kind: "from-page", message: { type: "response", id: asked, ok: true, result } });
+  });
+});
+let asked: string | undefined;
 
 async function features() {
   await ready();
@@ -39,6 +47,7 @@ async function features() {
 }
 
 listen<ToPage>("to-page", async ({ id, tool, args }) => {
+  if (tool === "list_features") asked = id;
   try {
     const result = tool === "list_features" ? await features() : await runTool(foundryEnv(), tool, args, history);
     post({ kind: "from-page", message: { type: "response", id, ok: true, result } });

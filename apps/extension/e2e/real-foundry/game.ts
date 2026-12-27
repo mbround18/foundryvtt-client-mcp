@@ -6,7 +6,7 @@ import { readMap } from "../../../server/src/map-file.ts";
 import { uploadAll } from "../../../server/src/media-file.ts";
 import { tools, type ToolName } from "../../../../packages/contract/src/tools.ts";
 
-const pageScript = join(import.meta.dirname, "../../dist/page.js");
+export const pageScript = join(import.meta.dirname, "../../dist/page.js");
 
 export type Run = (tool: ToolName, args?: Record<string, unknown>) => Promise<any>;
 

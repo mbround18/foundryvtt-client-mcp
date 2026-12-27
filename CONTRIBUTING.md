@@ -14,8 +14,9 @@ To add a tool, add it to `packages/contract/src/tools.ts`; the type checker then
 `packages/foundry/src/handlers.ts` (Savage Worlds rules go in `swade.ts`; `d20.ts` holds the tools that `dnd5e.ts` and `pf2e.ts` share). If it changes documents, record the change with `undo.ts`. Bump `PROTOCOL_VERSION` if a wire
 message changes in a way the other side cannot ignore.
 
-A tool that needs a Foundry module or game system gets a `feature` in `tools.ts`, and `listFeatures` in `packages/foundry/src/features.ts`
-says whether the open game has it. Claude sees the tool only while it does.
+A tool that needs a Foundry module, game system, role or permission gets a `feature` in `tools.ts`, and the `canUse` table in
+`packages/foundry/src/features.ts` says whether this user has it in the open game. Claude sees the tool only while they do.
+What depends on the target, such as owning an actor, is checked by the tool when it is called.
 
 ## Running from source
 
@@ -73,8 +74,9 @@ really cannot work, because every user then has to update theirs.
   can see and forge those messages.
 - **Reads go through `access.ts`.** Foundry sends clients data the UI hides. Never return a document that skipped `canRead`.
 - **No "run JavaScript" tool.** Text in the game is written by other people and could steer Claude; a fixed set of tools limits the damage.
-- **Optional tools come from the page.** Only the tab knows which modules are on, so it reports features when it opens and
-  the server shows or hides tools to match.
+- **Optional tools come from the page.** Only the tab knows which modules are on and what the user may do, so it reports features when
+  it opens and whenever they change, and the server shows or hides tools to match. This is for clarity, not safety: every tool
+  still checks, and so does Foundry.
 - **The server reads map files, not Claude.** They run to 50 MB. Only map extensions are accepted, so it is not a way to
   read other files.
 - **Undo history lives in the page.** It holds the last 50 changes and dies with the tab. Undo refuses when a later edit would be lost.

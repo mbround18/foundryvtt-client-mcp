@@ -44,7 +44,8 @@ export class Bridge {
   #browser: WebSocket | undefined;
   #sessions = new Set<WebSocket>();
   /** Kept while a tab reloads, so the tool list does not flicker. */
-  #features: Features = { type: "features", features: [] };
+  /** Unknown until a game has connected. */
+  #features?: Features;
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
@@ -152,7 +153,7 @@ export class Bridge {
       if (isSession) {
         this.#sessions.add(socket);
         this.#send(socket, { type: "welcome" });
-        return this.#send(socket, this.#features);
+        return this.#features && this.#send(socket, this.#features);
       }
       const previous = this.#browser;
       this.#browser = socket;

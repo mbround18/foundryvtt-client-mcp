@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { tools, type ToolName } from "@foundryvtt-client-mcp/contract";
-import { listFeatures } from "./features.ts";
+import { listFeatures, watchFeatures } from "./features.ts";
 import { runTool } from "./run.ts";
 import type { History } from "./undo.ts";
 
@@ -92,6 +92,29 @@ test("a player cannot change another user or open their password window", async 
   await expect(call("open_password_window", { user: "Gamemaster" })).rejects.toThrow("may not change");
   await expect(call("save_user", { name: "New" })).rejects.toThrow("Only a GM");
   expect(listFeatures(env)).not.toContain("game-master");
+});
+
+test("tools follow what the user may do, also when that changes", async () => {
+  const may = new Set<string>();
+  const hooks = new Map<string, () => void>();
+  env.game.user = Object.assign(env.game.users[1], { isGM: false, can: (what: string) => may.has(what) });
+  env.CONFIG = { ...env.CONFIG, Scene: { documentClass: { canUserCreate: () => false } } };
+  env.Hooks = { on: (name: string, fn: () => void) => (hooks.set(name, fn), name), off: (name: string) => hooks.delete(name) };
+  expect(listFeatures(env)).toEqual(["savage-worlds"]);
+
+  const changed = vi.fn();
+  const watch = new AbortController();
+  watchFeatures(env, watch.signal, changed);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  hooks.get("updateSetting")!();
+  await settle();
+  expect(changed).not.toHaveBeenCalled();
+  may.add("FILES_BROWSE").add("TOKEN_CREATE");
+  hooks.get("updateSetting")!();
+  await settle();
+  expect(changed.mock.calls).toEqual([[["savage-worlds", "place-tokens", "browse-files"]]]);
+  watch.abort();
+  expect(hooks.size).toBe(0);
 });
 
 test("uploads take a free name and stay out of folders that updates wipe", async () => {

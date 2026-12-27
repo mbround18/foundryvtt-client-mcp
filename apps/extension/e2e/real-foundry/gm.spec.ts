@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "./game.ts";
+import { expect, pageScript, test } from "./game.ts";
 
 /** A second of near silence, small enough to make here. */
 function wav(): Buffer {
@@ -71,6 +71,38 @@ test("leaves passwords to the user", async ({ browser, page, run }) => {
     await player.fill("input[name=password]", password);
     await player.click("button[name=join]");
     await player.waitForURL("**/game");
+  } finally {
+    await context.close();
+  }
+  await run("delete_document", { uuid: `User.${id}` });
+});
+
+test("offers a player only the tools they may use, and follows a new permission", async ({ browser, page, run }) => {
+  const { id, name } = await run("save_user", { name: `Limited ${unique()}`, role: "player" });
+  const context = await browser.newContext();
+  try {
+    const player = await context.newPage();
+    await player.goto("/join");
+    await player.selectOption("select[name=userId]", { label: name });
+    await player.click("button[name=join]");
+    await player.waitForURL("**/game");
+    await player.waitForFunction("typeof game !== 'undefined' && game.ready", undefined, { timeout: 45_000 });
+    await player.addScriptTag({ path: pageScript });
+    await player.evaluate(() => {
+      const channel = "foundryvtt-client-mcp";
+      const heard: string[][] = ((window as any).heard = []);
+      window.addEventListener("message", ({ data }) => {
+        if (data?.channel === channel && data.kind === "from-page" && data.message.id === "f") heard.push(data.message.result);
+      });
+      window.postMessage({ channel, kind: "to-page", message: { id: "f", tool: "list_features", args: null } }, location.origin);
+    });
+    const latest = () => player.evaluate(() => (window as any).heard.at(-1));
+    await expect.poll(latest).toBeTruthy();
+    for (const hidden of ["game-master", "create-scenes", "place-tokens", "browse-files", "file-upload", "map-import"]) {
+      expect(await latest()).not.toContain(hidden);
+    }
+    await page.evaluate(`game.users.get("${id}").update({ permissions: { FILES_BROWSE: true } })`);
+    await expect.poll(latest).toContain("browse-files");
   } finally {
     await context.close();
   }
