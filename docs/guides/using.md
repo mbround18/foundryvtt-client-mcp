@@ -143,7 +143,9 @@ For the GM:
 - *"Who plays whom?"*
 - *"Add a player called Sam, make their colour green and give them Aldous."*
 - *"Make Mara's player a trusted player."*
-- *"Set a password for Sam."* Claude opens Foundry's window and you type the password there. It never passes through Claude.
+- *"Set a password for Sam."* Claude opens Foundry's window and you type the password there. Or press **Generate** for one
+  like `Amber-Fable-Kiosk-Raven-Tulip-482`: it is copied so you can send it to the player, and set once you save the window. The
+  button is there whenever you open that window yourself, too. The password never passes through Claude.
 - *"Turn on Dice So Nice."* Modules it needs come along. Changing modules takes a reload for everyone, so Claude asks when.
 
 Players can change their own colour, pronouns and character. New modules are installed on Foundry's setup screen, which Claude

@@ -1,5 +1,5 @@
 // Runs in the page's own world, the only place Foundry's `game` object is reachable.
-import { listFeatures, runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
+import { addPasswordButton, listFeatures, runTool, type FoundryEnv, type History } from "@foundryvtt-client-mcp/foundry";
 import { listen, post, type ToPage } from "./messages.ts";
 
 declare const game: unknown, foundry: unknown, CONFIG: unknown, CONST: unknown, canvas: unknown, Hooks: unknown, DDImporter: unknown;
@@ -28,8 +28,13 @@ const { signal } = (page[COPY] = new AbortController());
 const history: History = [];
 
 /** Modules are only in place once the game has loaded, which can take a while. */
-async function features() {
+async function ready() {
   while (typeof game === "undefined" || !foundryEnv().game?.ready) await new Promise((resolve) => setTimeout(resolve, 250));
+}
+void ready().then(() => signal.aborted || addPasswordButton(foundryEnv(), signal));
+
+async function features() {
+  await ready();
   return listFeatures(foundryEnv());
 }
 

@@ -43,11 +43,37 @@ test("adds a player with a colour and a character, and takes it back", async ({ 
   await run("delete_document", { uuid: actor.uuid });
 });
 
-test("leaves passwords to the user", async ({ page, run }) => {
+test("leaves passwords to the user", async ({ browser, page, run }) => {
+  await page.addStyleTag({ content: ".tour-overlay, .tour { display: none !important }" }); // A new world starts one late.
   const { id, name } = await run("save_user", { name: `Secret ${unique()}`, role: "player" });
   await expect(run("update_document", { uuid: `User.${id}`, changes: { password: "x" } })).rejects.toThrow("open_password_window");
   expect(await run("open_password_window", { user: name })).toMatchObject({ opened: name });
-  await expect(page.locator("input[name=password]")).toBeVisible();
+  const field = page.locator("input[name=password]");
+  await expect(field).toBeVisible();
+  await page.locator("input[id$=-wipePassword]").check();
+  await page.getByRole("button", { name: "Generate" }).click();
+  const password = await field.inputValue();
+  expect(password).toMatch(/^([A-Z][a-z]+-){5}\d{3}$/);
+  const shown = page.locator(".user-config [role=status]");
+  await expect(shown).toContainText(password);
+  await expect(shown).toBeInViewport({ ratio: 0.9 });
+  if (process.env.SHOT) await page.locator(".user-config").screenshot({ path: process.env.SHOT });
+  await page.locator(".user-config button[type=submit]").click();
+  await expect(field).toBeHidden();
+  expect(JSON.stringify(await run("get_document", { uuid: `User.${id}` }))).not.toContain(password);
+
+  // The one that was shown is the one that logs in.
+  const context = await browser.newContext();
+  try {
+    const player = await context.newPage();
+    await player.goto("/join");
+    await player.selectOption("select[name=userId]", { label: name });
+    await player.fill("input[name=password]", password);
+    await player.click("button[name=join]");
+    await player.waitForURL("**/game");
+  } finally {
+    await context.close();
+  }
   await run("delete_document", { uuid: `User.${id}` });
 });
 

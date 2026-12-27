@@ -456,7 +456,7 @@ export const tools = {
   },
   open_password_window: {
     description:
-      "Open Foundry's window for a user in the user's own tab, where they type or wipe the password themselves. Passwords never go through this conversation: do not ask for one, suggest one, or accept one here.",
+      "Open Foundry's window for a user in the user's own tab, where they type or wipe the password themselves, or press Generate for a random one that only they see. Passwords never go through this conversation: do not ask for one, suggest one, or accept one here.",
     input: z.object({ user: z.string().describe("Name or id") }),
     annotations: add,
   },

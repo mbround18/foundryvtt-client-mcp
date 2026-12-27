@@ -90,7 +90,7 @@ export function userHandlers(
       await user.sheet.render({ force: true });
       return {
         opened: user.name,
-        next: "Tell the user to type the new password in that window in their Foundry tab and save it. If that person is online, Foundry logs them out.",
+        next: "Tell the user to type a new password in that window in their Foundry tab, or press Generate there for one to pass on, and save it. If that person is online, Foundry logs them out.",
       };
     },
   };

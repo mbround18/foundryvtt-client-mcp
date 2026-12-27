@@ -98,4 +98,4 @@ Claude <-- MCP --> local server <-- WebSocket on 127.0.0.1 --> Firefox extension
 
 Questions or ideas? Join the [Discord](https://discord.gg/xpkrjV3dRJ). Developers: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Licensed under [BSD 3-Clause](LICENSE). Not affiliated with Foundry Gaming, Pinnacle Entertainment Group or Anthropic.
+Licensed under [BSD 3-Clause](LICENSE). Generated passwords use the [EFF's short word list](https://www.eff.org/dice) ([CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/)), minus one word. Not affiliated with Foundry Gaming, Pinnacle Entertainment Group or Anthropic.

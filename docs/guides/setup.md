@@ -51,7 +51,7 @@ Then reconnect it with `/mcp` in Claude Code, or start a new session.
 - Some items open a choice window in Foundry when added. Claude can [answer it](using.md#pop-up-windows), or you can in the tab.
 - The server can read map files (`.dd2vtt`, `.df2vtt`, `.uvtt`), audio, pictures and video that you ask Claude to import or upload, and no other
   kind of file.
-- Passwords never pass through Claude. You type them in Foundry's own window.
+- Passwords never pass through Claude. You type them in Foundry's own window, or have the extension generate one there.
 - Game content Claude reads is sent to Anthropic as part of your conversation.
 
 ## Troubleshooting
