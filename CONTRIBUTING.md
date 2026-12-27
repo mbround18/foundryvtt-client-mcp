@@ -64,8 +64,9 @@ refuses to sign the same version twice.
 
 To try the packaging locally: `VERSION=v0.0.1 scripts/package-in-container.sh`.
 
-Installed extensions update themselves, but servers do not. Bump `PROTOCOL_VERSION` only when an older server
-really cannot work, because every user then has to update theirs.
+Installed extensions and servers (from 0.1.2) update themselves, but not at the same moment, and servers can be set not to. Bump
+`PROTOCOL_VERSION` only when an older server really cannot work. An update only installs if the new file answers `--version`
+with the release's number, so keep that working, and keep the file's name in the release: `apps/server/src/update.ts` looks for it.
 
 ## Decisions
 

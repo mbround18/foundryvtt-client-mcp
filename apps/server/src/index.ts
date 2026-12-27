@@ -1,14 +1,23 @@
+import { writeSync } from "node:fs";
 import { Bridge } from "@foundryvtt-client-mcp/bridge";
 import { DEFAULT_PORT, tools, type Feature, type ToolName, type ToolSpec } from "@foundryvtt-client-mcp/contract";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { readMap } from "./map-file.ts";
 import { uploadAll } from "./media-file.ts";
-import { updateNotice } from "./version.ts";
+import { selfUpdate } from "./update.ts";
+import { isOutdated, updateNotice } from "./version.ts";
 
 declare const VERSION: string; // Filled in by build.mjs.
 
+// How an update checks that a new version runs, so it must stay ahead of everything else.
+if (process.argv.includes("--version")) {
+  writeSync(1, `${VERSION}\n`);
+  process.exit(0);
+}
+
 const MAX_CHARS = 80_000;
+const UPDATE_WAIT_MS = 20_000;
 
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
 Call foundry_status first to learn the game system and the user's character.
@@ -36,6 +45,28 @@ let extensionVersion: string | undefined;
 const bridge = new Bridge({ port, onFeatures: offer });
 // stdout carries MCP, so diagnostics go to stderr. A failed start is retried on the next call.
 bridge.start().catch((error: Error) => console.error(error.message));
+
+/** The version now in this file's place, for the next session. */
+let installed: string | undefined;
+async function update() {
+  if (installed || process.env.FOUNDRY_MCP_AUTO_UPDATE === "off") return;
+  try {
+    installed = await selfUpdate(VERSION, import.meta.filename);
+  } catch (error) {
+    console.error(`Could not update: ${(error as Error).message}`);
+  }
+}
+let updating = update();
+let triedFor: string | undefined;
+
+/** Firefox can update the extension in the middle of a session, so look again then. */
+async function notice() {
+  if (!isOutdated(VERSION, extensionVersion)) return;
+  if (triedFor !== extensionVersion) updating = updating.then(update);
+  triedFor = extensionVersion;
+  await Promise.race([updating, new Promise((resolve) => setTimeout(resolve, UPDATE_WAIT_MS).unref())]);
+  return updateNotice(VERSION, extensionVersion, installed);
+}
 
 /** Show Claude the optional tools this game can use. Claude is told only when that changes. */
 function offer(now: Feature[], version?: string) {
@@ -66,8 +97,8 @@ async function run(name: ToolName, args: any) {
       );
     }
     // Only with the call every session starts with, so it is said once.
-    const notice = name === "foundry_status" && updateNotice(VERSION, extensionVersion);
-    return { content: [text, ...(notice ? [notice] : [])].map((text) => ({ type: "text" as const, text })) };
+    const more = name === "foundry_status" && (await notice());
+    return { content: [text, ...(more ? [more] : [])].map((text) => ({ type: "text" as const, text })) };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };
   }

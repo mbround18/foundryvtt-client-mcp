@@ -46,7 +46,7 @@ let tmp, serverPath, site, driver, mcp, base;
 
 /** Starts a server the way a Claude session does. */
 async function startSession() {
-  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT };
+  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT, FOUNDRY_MCP_AUTO_UPDATE: "off" };
   const server = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting = new Map();
   let nextId = 1;

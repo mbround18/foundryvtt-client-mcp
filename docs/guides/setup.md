@@ -17,7 +17,7 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
 ```
 
-It does not update itself; see [Updating](#updating).
+It keeps itself up to date; see [Updating](#updating).
 
 ## 3. Connect
 
@@ -32,15 +32,17 @@ Then try: *"Check my Foundry status and show me my character."* More ideas are i
 **The extension:** Firefox updates it by itself. To get a new version now, open `about:addons` and choose **Check for Updates**
 from the gear menu.
 
-**The server:** download it again when there is a [new release](https://github.com/mbround18/foundryvtt-client-mcp/releases).
-Claude tells you when it is older than your extension.
+**The server:** each time it starts, it asks GitHub for a newer [release](https://github.com/mbround18/foundryvtt-client-mcp/releases),
+checks the download and replaces its own file. The new version runs from your next Claude session, or once you reconnect it
+with `/mcp`. Claude tells you when your extension is already ahead of it. To turn this off, set `FOUNDRY_MCP_AUTO_UPDATE=off`
+for the server.
+
+Versions 0.1.1 and older cannot do this, so download those once more. The same command helps if an update ever fails:
 
 ```bash
 curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
   https://github.com/mbround18/foundryvtt-client-mcp/releases/latest/download/foundryvtt-client-mcp.mjs
 ```
-
-Then reconnect it with `/mcp` in Claude Code, or start a new session.
 
 ## Good to know
 
