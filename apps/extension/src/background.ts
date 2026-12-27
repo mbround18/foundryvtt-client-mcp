@@ -37,7 +37,7 @@ const send = (message: FromBrowser) => {
 /** Tell the server what the game in use can do, once that game has said so. */
 function announce() {
   const features = featuresOf.get(tabs.get(activeTab ?? -1)!);
-  if (features && status.state === "connected") send({ type: "features", features });
+  if (features && status.state === "connected") send({ type: "features", features, version: browser.runtime.getManifest().version });
 }
 
 /** Drop any connection and, if everything needed is in place, dial again. */

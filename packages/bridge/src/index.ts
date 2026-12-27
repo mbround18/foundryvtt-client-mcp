@@ -19,8 +19,8 @@ export type BridgeOptions = {
   timeoutMs?: number;
   /** How long a call waits for a tab that is reloading, or for the extension's next dial. */
   connectWaitMs?: number;
-  /** Called when a game connects that can do other things than the last one. */
-  onFeatures?: (features: Feature[]) => void;
+  /** Called when a game connects, with what it can do and the extension's version if known. */
+  onFeatures?: (features: Feature[], version?: string) => void;
 };
 
 /** A map with its artwork passes through here whole when one session relays for another. */
@@ -44,7 +44,7 @@ export class Bridge {
   #browser: WebSocket | undefined;
   #sessions = new Set<WebSocket>();
   /** Kept while a tab reloads, so the tool list does not flicker. */
-  #features: Feature[] = [];
+  #features: Features = { type: "features", features: [] };
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
@@ -152,7 +152,7 @@ export class Bridge {
       if (isSession) {
         this.#sessions.add(socket);
         this.#send(socket, { type: "welcome" });
-        return this.#send(socket, { type: "features", features: this.#features });
+        return this.#send(socket, this.#features);
       }
       const previous = this.#browser;
       this.#browser = socket;
@@ -172,10 +172,10 @@ export class Bridge {
     }
   }
 
-  #learn({ features }: Features) {
-    this.#features = features;
-    for (const session of this.#sessions) this.#send(session, { type: "features", features });
-    this.#options.onFeatures(features);
+  #learn(message: Features) {
+    this.#features = message;
+    for (const session of this.#sessions) this.#send(session, message);
+    this.#options.onFeatures(message.features, message.version);
   }
 
   #settle(message: Response) {

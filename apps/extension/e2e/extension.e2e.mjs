@@ -14,7 +14,6 @@ import firefox from "selenium-webdriver/firefox.js";
 const UUID = "5b1f8a52-6a0e-4c0b-9d0e-3f6f3c1d2a77";
 const PORT = "30199";
 const here = import.meta.dirname;
-const serverPath = join(here, "../../server/dist/index.mjs");
 
 const page = `<!doctype html><title>Fake Foundry</title><script>
   let game = {
@@ -41,7 +40,7 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
   Object.assign(game, { modules: new Map([["dd-import", { active: location.search === "?maps" }]]), settings: { get: () => ({}) } });
 </script>`;
 
-let tmp, site, driver, mcp, base;
+let tmp, serverPath, site, driver, mcp, base;
 
 /** Starts a server the way a Claude session does. */
 async function startSession() {
@@ -77,7 +76,11 @@ before(async () => {
   tmp = mkdtempSync(join(tmpdir(), "foundry-mcp-"));
   const extension = join(tmp, "extension");
   execFileSync("node", [join(here, "../build.mjs")], {
-    env: { ...process.env, EXTENSION_OUT: extension },
+    env: { ...process.env, EXTENSION_OUT: extension, VERSION: "0.0.10" },
+  });
+  serverPath = join(tmp, "server.mjs");
+  execFileSync("node", [join(here, "../../server/build.mjs")], {
+    env: { ...process.env, SERVER_OUT: serverPath, VERSION: "0.0.9" },
   });
 
   site = createServer((_req, res) => res.setHeader("content-type", "text/html").end(page));
@@ -149,6 +152,8 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   const report = JSON.parse(result.content[0].text);
   assert.equal(report.user.name, "Mo");
   assert.equal(report.system.id, "swade");
+  // Firefox updates the extension but nothing updates the server, so Claude is told when it is behind.
+  await driver.wait(async () => /server is version 0\.0\.9.*extension is 0\.0\.10/.test((await mcp.status()).content[1]?.text), 5_000);
 
   const popupTab = await driver.getWindowHandle();
   await driver.switchTo().window(gameTab);
@@ -185,7 +190,9 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   await driver.wait(async () => !(await mcp.names()).includes("import_map"), 10_000);
 
   try {
-    assert.equal((await second.status()).isError, undefined);
+    const shared = await second.status();
+    assert.equal(shared.isError, undefined);
+    assert.match(shared.content[1].text, /server is version/);
     mcp.stop();
     // The extension redials within a few seconds, and the second session has the port by then.
     await driver.wait(async () => !(await second.status()).isError, 15_000);

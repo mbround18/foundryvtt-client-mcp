@@ -3,6 +3,7 @@ import { DEFAULT_PORT, tools, type Feature, type ToolName, type ToolSpec } from 
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { readMap } from "./map-file.ts";
+import { updateNotice } from "./version.ts";
 
 declare const VERSION: string; // Filled in by build.mjs.
 
@@ -25,14 +26,16 @@ const port = Number(process.env.FOUNDRY_MCP_PORT ?? DEFAULT_PORT);
 /** Tools only some games can use, and what they need. */
 const optional: { feature: Feature; tool: RegisteredTool }[] = [];
 let features: Feature[] = [];
+let extensionVersion: string | undefined;
 
 const bridge = new Bridge({ port, onFeatures: offer });
 // stdout carries MCP, so diagnostics go to stderr. A failed start is retried on the next call.
 bridge.start().catch((error: Error) => console.error(error.message));
 
 /** Show Claude the optional tools this game can use. Claude is told only when that changes. */
-function offer(now: Feature[]) {
+function offer(now: Feature[], version?: string) {
   features = now;
+  extensionVersion = version;
   for (const { feature, tool } of optional) {
     const wanted = features.includes(feature);
     if (wanted !== tool.enabled) tool[wanted ? "enable" : "disable"]();
@@ -48,7 +51,9 @@ async function run(name: ToolName, args: any) {
         `The call succeeded, but its result is too large to return (${text.length} characters). Narrow a read with paths, limit or fewer expanded collections; do not repeat a change.`,
       );
     }
-    return { content: [{ type: "text" as const, text }] };
+    // Only with the call every session starts with, so it is said once.
+    const notice = name === "foundry_status" && updateNotice(VERSION, extensionVersion);
+    return { content: [text, ...(notice ? [notice] : [])].map((text) => ({ type: "text" as const, text })) };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };
   }

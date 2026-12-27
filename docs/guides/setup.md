@@ -17,7 +17,7 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
 ```
 
-It does not update itself: run the `curl` command again to get a newer one.
+It does not update itself; see [Updating](#updating).
 
 ## 3. Connect
 
@@ -27,13 +27,28 @@ It does not update itself: run the `curl` command again to get a newer one.
 
 Then try: *"Check my Foundry status and show me my character."* More ideas are in [what to ask](using.md).
 
+## Updating
+
+**The extension:** Firefox updates it by itself. To get a new version now, open `about:addons` and choose **Check for Updates**
+from the gear menu.
+
+**The server:** download it again when there is a [new release](https://github.com/mbround18/foundryvtt-client-mcp/releases).
+Claude tells you when it is older than your extension.
+
+```bash
+curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
+  https://github.com/mbround18/foundryvtt-client-mcp/releases/latest/download/foundryvtt-client-mcp.mjs
+```
+
+Then reconnect it with `/mcp` in Claude Code, or start a new session.
+
 ## Good to know
 
 - Claude has your permissions. If you cannot create journals, neither can it; ask your GM to allow it.
 - Hidden documents, unrevealed secret blocks and blind roll results are kept from Claude.
 - Chat, rolls and token moves are visible to the table. Tell your group you are using it.
 - Edits are live. Ask Claude to undo one; [what can be undone](using.md#undo).
-- Some items open a choice window in Foundry when added. Answer it in the tab within 30 seconds, or Claude reports a timeout.
+- Some items open a choice window in Foundry when added. Claude can [answer it](using.md#pop-up-windows), or you can in the tab.
 - The server can read a map file (`.dd2vtt`, `.df2vtt` or `.uvtt`) you ask Claude to import, and no other kind of file.
 - Game content Claude reads is sent to Anthropic as part of your conversation.
 

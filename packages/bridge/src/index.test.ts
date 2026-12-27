@@ -136,16 +136,16 @@ test("tells every session what the game can do, and remembers it while the tab r
   const first = vi.fn();
   const owner = await bridge({ onFeatures: first });
   const ws = await pair(owner);
-  ws.send(JSON.stringify({ type: "features", features: ["map-import"] }));
-  await vi.waitFor(() => expect(first).toHaveBeenCalledWith(["map-import"]));
+  ws.send(JSON.stringify({ type: "features", features: ["map-import"], version: "0.2.0" }));
+  await vi.waitFor(() => expect(first).toHaveBeenCalledWith(["map-import"], "0.2.0"));
   ws.close();
   await closed(ws);
   expect(first).toHaveBeenCalledTimes(1);
 
   const later = vi.fn();
   await bridge({ port: owner.port, onFeatures: later });
-  await vi.waitFor(() => expect(later).toHaveBeenCalledWith(["map-import"]));
+  await vi.waitFor(() => expect(later).toHaveBeenCalledWith(["map-import"], "0.2.0"));
   const back = await pair(owner);
   back.send(JSON.stringify({ type: "features", features: [] }));
-  await vi.waitFor(() => expect(later).toHaveBeenLastCalledWith([]));
+  await vi.waitFor(() => expect(later).toHaveBeenLastCalledWith([], undefined));
 });

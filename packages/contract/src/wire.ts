@@ -10,8 +10,11 @@ export type Response =
   | { type: "response"; id: string; ok: true; result: unknown }
   | { type: "response"; id: string; ok: false; error: string };
 
-/** What the game in use can do beyond the ordinary. Sent by the browser, and passed on to other sessions. */
-export type Features = { type: "features"; features: Feature[] };
+/**
+ * What the game in use can do beyond the ordinary, and the extension's version (0.1.1 and older leave it out).
+ * Sent by the browser, and passed on to other sessions.
+ */
+export type Features = { type: "features"; features: Feature[]; version?: string };
 /** The extension asks each tab for its features with this in place of a tool call. */
 export type FeaturesRequest = { type: "request"; id: string; tool: "list_features"; args: null };
 
