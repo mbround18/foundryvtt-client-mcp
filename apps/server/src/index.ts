@@ -5,10 +5,12 @@ import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { readMap } from "./map-file.ts";
 import { uploadAll } from "./media-file.ts";
-import { selfUpdate } from "./update.ts";
+import { Updater, type Source } from "./update.ts";
 import { isOutdated, updateNotice } from "./version.ts";
 
-declare const VERSION: string; // Filled in by build.mjs.
+// Filled in by build.mjs.
+declare const VERSION: string;
+declare const TEST_SOURCE: Source | null;
 
 // How an update checks that a new version runs, so it must stay ahead of everything else.
 if (process.argv.includes("--version")) {
@@ -17,7 +19,7 @@ if (process.argv.includes("--version")) {
 }
 
 const MAX_CHARS = 80_000;
-const UPDATE_WAIT_MS = 20_000;
+const UPDATE_WAIT_MS = 5_000;
 
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
 Call foundry_status first to learn the game system and the user's character.
@@ -42,36 +44,34 @@ let features: Feature[] = [];
 const UNREPORTED: Feature[] = ["savage-worlds", "game-master", "create-scenes", "place-tokens", "browse-files"];
 let extensionVersion: string | undefined;
 
-const bridge = new Bridge({ port, onFeatures: offer });
+const bridge = new Bridge({ port, onFeatures: offer, onInstallUpdate: (version) => void updater.install(version) });
 // stdout carries MCP, so diagnostics go to stderr. A failed start is retried on the next call.
 bridge.start().catch((error: Error) => console.error(error.message));
 
-/** The version now in this file's place, for the next session. */
-let installed: string | undefined;
-async function update() {
-  if (installed || process.env.FOUNDRY_MCP_AUTO_UPDATE === "off") return;
-  try {
-    installed = await selfUpdate(VERSION, import.meta.filename);
-  } catch (error) {
-    console.error(`Could not update: ${(error as Error).message}`);
-  }
-}
-let updating = update();
-let triedFor: string | undefined;
+const mode = process.env.FOUNDRY_MCP_AUTO_UPDATE;
+const updater = new Updater({
+  version: VERSION,
+  file: import.meta.filename,
+  source: TEST_SOURCE ?? undefined,
+  automatic: mode === "on",
+  onChange: (update) => bridge.describe({ type: "server", version: VERSION, update }),
+});
+bridge.describe({ type: "server", version: VERSION });
+const checkForUpdate = (now?: boolean) => (mode === "off" ? Promise.resolve() : updater.check(now));
+void checkForUpdate();
 
-/** Firefox can update the extension in the middle of a session, so look again then. */
 async function notice() {
-  if (!isOutdated(VERSION, extensionVersion)) return;
-  if (triedFor !== extensionVersion) updating = updating.then(update);
-  triedFor = extensionVersion;
-  await Promise.race([updating, new Promise((resolve) => setTimeout(resolve, UPDATE_WAIT_MS).unref())]);
-  return updateNotice(VERSION, extensionVersion, installed);
+  await Promise.race([checkForUpdate(), new Promise((resolve) => setTimeout(resolve, UPDATE_WAIT_MS).unref())]);
+  return updateNotice(VERSION, extensionVersion, updater.update);
 }
 
 /** Show Claude the optional tools this game can use. Claude is told only when that changes. */
 function offer(now: Feature[], version?: string) {
   features = version ? now : [...now, ...UNREPORTED];
+  // Firefox updates the extension in the middle of a session, so there is likely a new server too.
+  const ahead = version !== extensionVersion && isOutdated(VERSION, version);
   extensionVersion = version;
+  void checkForUpdate(ahead);
   for (const { feature, tool } of optional) {
     const wanted = features.includes(feature);
     if (wanted !== tool.enabled) tool[wanted ? "enable" : "disable"]();

@@ -7,6 +7,7 @@
 | `packages/contract` | The tools (names, descriptions, zod inputs) and the wire messages. Everything else depends on this. |
 | `packages/bridge` | Loopback WebSocket: request matching, timeouts. Knows nothing of MCP or Foundry. |
 | `packages/foundry` | One handler per tool, run against Foundry's globals, which are passed in so tests can fake them. |
+| `packages/release-signing` | Signs releases and checks their signatures. Knows nothing of Foundry; meant to move to the shared repository and PAWS. |
 | `apps/server` | Thin: exposes the contract over MCP stdio and calls the bridge. |
 | `apps/extension` | Thin: `background` (socket) → `content` (relay) → `page` (Foundry's own JS world). |
 
@@ -64,7 +65,13 @@ refuses to sign the same version twice.
 
 To try the packaging locally: `VERSION=v0.0.1 scripts/package-in-container.sh`.
 
-Installed extensions and servers (from 0.1.2) update themselves, but not at the same moment, and servers can be set not to. Bump
+**Then sign it**, on your own computer: `pnpm sign-release v1.2.3` (add `--dry-run` to only look). Until you do, no server offers
+the release to its user. It checks that the tagged commit is signed, rebuilds it, and signs only the files that come out the
+same as on GitHub, using `~/.ssh/mbround18-release` or `RELEASE_KEY`. **Never put that key in GitHub or CI:** it is what protects users if the
+GitHub account is taken over. The trusted public keys are in `packages/release-signing/src/index.ts` and
+`docs/release-signers`. To replace one, first ship a release that lists the new key, signed with an old one.
+
+Firefox updates extensions by itself, while users choose when to update the server, so the two will often differ. Bump
 `PROTOCOL_VERSION` only when an older server really cannot work. An update only installs if the new file answers `--version`
 with the release's number, so keep that working, and keep the file's name in the release: `apps/server/src/update.ts` looks for it.
 
@@ -85,5 +92,7 @@ with the release's number, so keep that working, and keep the file's name in the
 - **The user allows sites at runtime.** One signed build works for everyone. Firefox's permission list is the only record.
 - **One session owns the port.** Later ones connect to it as clients and one takes over when it exits. They are told apart
   from browsers by having no Origin header.
+- **The user installs server updates.** The button is in the popup, and the background script takes that message from the popup
+  only, so neither Claude's tools nor a game page can press it.
 - **Origin check, no pairing token.** The Origin check stops websites. Other local programs and extensions could connect;
   that risk is accepted to keep setup simple.

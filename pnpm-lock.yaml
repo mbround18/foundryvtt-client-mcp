@@ -67,6 +67,9 @@ importers:
       '@foundryvtt-client-mcp/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@foundryvtt-client-mcp/release-signing':
+        specifier: workspace:*
+        version: link:../../packages/release-signing
       '@modelcontextprotocol/server':
         specifier: ^2.6.0
         version: 2.6.0
@@ -94,6 +97,8 @@ importers:
       '@foundryvtt-client-mcp/contract':
         specifier: workspace:*
         version: link:../contract
+
+  packages/release-signing: {}
 
 packages:
 

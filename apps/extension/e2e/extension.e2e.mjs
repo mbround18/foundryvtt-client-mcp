@@ -1,8 +1,9 @@
 // The whole path in a real Firefox: MCP client -> server -> WebSocket -> extension -> page globals and back.
 // Uses Selenium because Playwright cannot install extensions in Firefox. The Foundry page here is a stand-in.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,11 +43,13 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
   Object.assign(game, { modules: new Map([["dd-import", { active: location.search === "?maps" }]]), settings: { get: () => ({}) } });
 </script>`;
 
-let tmp, serverPath, site, driver, mcp, base;
+let tmp, serverPath, site, driver, mcp, base, newServer;
+/** What GitHub would serve: a newer server, signed with a key made for this test. */
+const releases = {};
 
 /** Starts a server the way a Claude session does. */
 async function startSession() {
-  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT, FOUNDRY_MCP_AUTO_UPDATE: "off" };
+  const env = { ...process.env, FOUNDRY_MCP_PORT: PORT };
   const server = spawn("node", [serverPath], { env, stdio: ["pipe", "pipe", "inherit"] });
   const waiting = new Map();
   let nextId = 1;
@@ -80,14 +83,33 @@ before(async () => {
   execFileSync("node", [join(here, "../build.mjs")], {
     env: { ...process.env, EXTENSION_OUT: extension, VERSION: "0.0.10" },
   });
-  serverPath = join(tmp, "server.mjs");
-  execFileSync("node", [join(here, "../../server/build.mjs")], {
-    env: { ...process.env, SERVER_OUT: serverPath, VERSION: "0.0.9" },
+  site = createServer((req, res) => {
+    if (!req.url.startsWith("/releases/")) return res.setHeader("content-type", "text/html").end(page);
+    const file = releases[req.url.slice("/releases/".length)];
+    res.writeHead(file ? 200 : 404).end(file);
   });
-
-  site = createServer((_req, res) => res.setHeader("content-type", "text/html").end(page));
   await new Promise((resolve) => site.listen(0, "localhost", resolve));
   base = `http://localhost:${site.address().port}`;
+
+  const key = join(tmp, "key");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+  const source = JSON.stringify({ url: `${base}/releases`, keys: [readFileSync(`${key}.pub`, "utf8")] });
+  const buildServer = (name, version) => {
+    const out = join(tmp, name);
+    const env = { ...process.env, SERVER_OUT: out, VERSION: version, TEST_SOURCE: source };
+    execFileSync("node", [join(here, "../../server/build.mjs")], { env });
+    return out;
+  };
+  serverPath = buildServer("server.mjs", "0.0.9");
+  newServer = readFileSync(buildServer("new.mjs", "0.0.10"));
+  const name = "foundryvtt-client-mcp.mjs";
+  const files = { [name]: `sha256:${createHash("sha256").update(newServer).digest("hex")}` };
+  const list = join(tmp, "release.json");
+  writeFileSync(list, JSON.stringify({ repo: "mbround18/foundryvtt-client-mcp", version: "0.0.10", date: "2027-01-04", files }));
+  execFileSync("ssh-keygen", ["-q", "-Y", "sign", "-f", key, "-n", "release@mbround18", list]);
+  releases["latest/download/release.json"] = readFileSync(list);
+  releases["latest/download/release.json.sig"] = readFileSync(`${list}.sig`);
+  releases[`download/v0.0.10/${name}`] = "swapped by an attacker";
 
   mcp = await startSession();
 
@@ -154,8 +176,23 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   const report = JSON.parse(result.content[0].text);
   assert.equal(report.user.name, "Mo");
   assert.equal(report.system.id, "swade");
-  // Firefox updates the extension but nothing updates the server, so Claude is told when it is behind.
-  await driver.wait(async () => /server is version 0\.0\.9.*extension is 0\.0\.10/.test((await mcp.status()).content[1]?.text), 5_000);
+
+  // A newer server is offered to the user, who alone can install it. A file that was swapped is refused.
+  await driver.wait(async () => /version 0\.0\.10 .* is available/.test((await mcp.status()).content[1]?.text), 5_000);
+  const popupText = (id, text) => driver.wait(until.elementTextContains(driver.findElement(By.id(id)), text), 10_000);
+  await popupText("update-title", "0.0.9 → 0.0.10");
+  await popupText("update-about", "Signed by the developer");
+  if (process.env.POPUP_SHOT) writeFileSync(process.env.POPUP_SHOT, await driver.takeScreenshot(), "base64");
+  const old = readFileSync(serverPath);
+  await driver.findElement(By.id("install")).click();
+  await popupText("update-problem", "does not match its signed checksum");
+  assert.ok(readFileSync(serverPath).equals(old));
+  releases["download/v0.0.10/foundryvtt-client-mcp.mjs"] = newServer;
+  await driver.findElement(By.id("install")).click();
+  await popupText("update-title", "0.0.10 is installed");
+  assert.equal(await driver.findElement(By.id("install")).isDisplayed(), false);
+  assert.ok(readFileSync(serverPath).equals(newServer));
+  assert.match((await mcp.status()).content[1].text, /0\.0\.10.*is installed.*reconnect/);
 
   const popupTab = await driver.getWindowHandle();
   await driver.switchTo().window(gameTab);
@@ -206,7 +243,7 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   try {
     const shared = await second.status();
     assert.equal(shared.isError, undefined);
-    assert.match(shared.content[1].text, /server is version/);
+    assert.equal(shared.content.length, 1, "the second session started on the new version, so there is nothing to say");
     mcp.stop();
     // The extension redials within a few seconds, and the second session has the port by then.
     await driver.wait(async () => !(await second.status()).isError, 15_000);

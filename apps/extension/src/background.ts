@@ -8,8 +8,9 @@ import {
   type FromBrowser,
   type FromServer,
   type Response,
+  type ServerInfo,
 } from "@foundryvtt-client-mcp/contract/wire";
-import type { Status } from "./messages.ts";
+import type { FromPopup, Report, Status } from "./messages.ts";
 import { gamePages, siteOf } from "./sites.ts";
 
 const RETRY_MS = 3_000;
@@ -23,11 +24,16 @@ let socket: WebSocket | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let settings = { enabled: true, port: DEFAULT_PORT };
 let status: Status = { state: "no-tab" };
+let server: ServerInfo | undefined;
 
 function setStatus(next: Status) {
   status = next;
-  void browser.browserAction.setBadgeBackgroundColor({ color: next.state === "connected" ? "#2e7d32" : "#b3261e" });
-  void browser.browserAction.setBadgeText({ text: next.state === "connected" ? "on" : next.state === "refused" ? "!" : "" });
+  if (next.state !== "connected") server = undefined;
+  const update = server?.update?.state === "available";
+  const connected = next.state === "connected";
+  void browser.browserAction.setBadgeBackgroundColor({ color: update ? "#1565c0" : connected ? "#2e7d32" : "#b3261e" });
+  void browser.browserAction.setBadgeText({ text: update ? "new" : connected ? "on" : next.state === "refused" ? "!" : "" });
+  void browser.browserAction.setTitle({ title: update ? "Claude for Foundry VTT: a server update is available" : null });
 }
 
 const send = (message: FromBrowser) => {
@@ -62,6 +68,10 @@ function reconnect() {
     if (message.type === "welcome") {
       setStatus({ state: "connected" });
       return announce();
+    }
+    if (message.type === "server") {
+      server = message;
+      return setStatus(status);
     }
     if (message.type !== "request") return;
     const port = tabs.get(activeTab ?? -1);
@@ -166,9 +176,12 @@ browser.tabs.onActivated.addListener(({ tabId }) => {
   announce();
 });
 
-browser.runtime.onMessage.addListener((message: { type: "status" | "reconnect" }) => {
+browser.runtime.onMessage.addListener((message: FromPopup, sender: browser.runtime.MessageSender) => {
+  // Scripts in game tabs can send messages here too; only the popup may speak for the user.
+  if (sender.url !== browser.runtime.getURL("popup.html")) return;
   if (message.type === "reconnect") reconnect();
-  return Promise.resolve(status);
+  if (message.type === "install_update") send(message);
+  return Promise.resolve<Report>({ ...status, server });
 });
 
 async function loadSettings() {

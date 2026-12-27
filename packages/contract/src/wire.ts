@@ -18,8 +18,17 @@ export type Features = { type: "features"; features: Feature[]; version?: string
 /** The extension asks each tab for its features with this in place of a tool call. */
 export type FeaturesRequest = { type: "request"; id: string; tool: "list_features"; args: null };
 
-export type FromBrowser = Hello | Response | Features;
-export type FromServer = { type: "welcome" } | Request | Features;
+/** A newer server. It is offered only once its signature has been checked; `blocked` means it failed that check. */
+export type Update =
+  | { state: "available" | "installing" | "installed"; version: string; date: string; problem?: string }
+  | { state: "blocked"; problem: string };
+/** Sent to the browser, for the popup. */
+export type ServerInfo = { type: "server"; version: string; update?: Update };
+/** The user pressed Update in the popup, having been shown this version. */
+export type InstallUpdate = { type: "install_update"; version: string };
+
+export type FromBrowser = Hello | Response | Features | InstallUpdate;
+export type FromServer = { type: "welcome" } | Request | Features | ServerInfo;
 
 /** WebSocket close codes the server uses to say why it hung up. */
 export const CloseCode = { badProtocol: 4002, replaced: 4003 } as const;

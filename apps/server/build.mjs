@@ -14,7 +14,8 @@ await build({
   format: "esm",
   target: "node22",
   outfile: process.env.SERVER_OUT ?? "dist/index.mjs",
-  define: { VERSION: JSON.stringify(version) },
+  // TEST_SOURCE lets the browser tests stand in for GitHub. It is fixed when building, so nothing can redirect a release.
+  define: { VERSION: JSON.stringify(version), TEST_SOURCE: process.env.TEST_SOURCE ?? "null" },
   banner: {
     js: "#!/usr/bin/env node\nimport{createRequire}from'node:module';const require=createRequire(import.meta.url);",
   },

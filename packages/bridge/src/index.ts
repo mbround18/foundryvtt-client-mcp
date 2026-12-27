@@ -9,6 +9,7 @@ import {
   type FromServer,
   type Request,
   type Response,
+  type ServerInfo,
   type ToolName,
   type ToolSpec,
 } from "@foundryvtt-client-mcp/contract";
@@ -21,6 +22,8 @@ export type BridgeOptions = {
   connectWaitMs?: number;
   /** Called when a game connects, with what it can do and the extension's version if known. */
   onFeatures?: (features: Feature[], version?: string) => void;
+  /** Called when the user asks for an update in the extension's popup. */
+  onInstallUpdate?: (version: string) => void;
 };
 
 /** A map with its artwork passes through here whole when one session relays for another. */
@@ -46,15 +49,22 @@ export class Bridge {
   /** Kept while a tab reloads, so the tool list does not flicker. */
   /** Unknown until a game has connected. */
   #features?: Features;
+  #info?: ServerInfo;
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
-    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, onFeatures: () => {}, ...options };
+    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, onFeatures: () => {}, onInstallUpdate: () => {}, ...options };
   }
 
   get port(): number {
     const address = this.#server?.address();
     return typeof address === "object" && address ? address.port : this.#options.port;
+  }
+
+  /** What the extension's popup says about this server, now and whenever a browser connects. */
+  describe(info: ServerInfo) {
+    this.#info = info;
+    if (this.#browser) this.#send(this.#browser, info);
   }
 
   /** Safe to call repeatedly. */
@@ -141,6 +151,7 @@ export class Bridge {
       if (socket === this.#browser) {
         if (message?.type === "response") this.#settle(message);
         if (message?.type === "features") this.#learn(message);
+        if (message?.type === "install_update") this.#options.onInstallUpdate(message.version);
         return;
       }
       if (isSession && greeted && message?.type === "request") return void this.#relay(socket, message);
@@ -162,6 +173,7 @@ export class Bridge {
         this.#failPending("Another browser connected before this call finished.");
       }
       this.#send(socket, { type: "welcome" });
+      if (this.#info) this.#send(socket, this.#info);
     });
   }
 

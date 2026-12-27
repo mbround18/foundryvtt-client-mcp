@@ -10,6 +10,12 @@
       #status { margin: 0 0 16px; }
       #status[data-state="connected"] { color: light-dark(#1b5e20, #81c784); font-weight: 600; }
       #status[data-state="refused"] { color: light-dark(#b3261e, #f2b8b5); }
+      #update { border: 1px solid light-dark(#90a4ae, #546e7a); border-radius: 6px; padding: 12px; margin-bottom: 16px; }
+      #update p { margin: 0 0 8px; }
+      #update p:last-child { margin-bottom: 0; }
+      #update-title { font-weight: 600; }
+      #update-problem { color: light-dark(#b3261e, #f2b8b5); }
+      #update-problem:empty { display: none; }
       form { display: grid; gap: 12px; margin-bottom: 16px; }
       label { display: grid; gap: 4px; }
       label.inline { display: flex; align-items: center; gap: 8px; }
@@ -19,6 +25,16 @@
   <body>
     <h1>Claude for Foundry VTT</h1>
     <p id="status" role="status"></p>
+    <section id="update" hidden>
+      <p id="update-title" role="status"></p>
+      <p id="update-problem" role="alert"></p>
+      <p id="update-about">
+        Released <span id="update-date"></span> · <a id="update-notes" target="_blank" rel="noopener">What's new</a><br />
+        ✓ Signed by the developer
+      </p>
+      <p id="update-next">To start using it, reconnect with <code>/mcp</code> in Claude Code.</p>
+      <button id="install" type="button">Update server</button>
+    </section>
     <form id="access">
       <label>Game site <input id="site" type="url" pattern="https?://.+" placeholder="https://vtt.example.com" required /></label>
       <button type="submit">Allow on this site</button>

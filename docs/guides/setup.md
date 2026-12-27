@@ -17,7 +17,7 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
 ```
 
-It keeps itself up to date; see [Updating](#updating).
+The extension tells you when there is a new version; see [Updating](#updating).
 
 ## 3. Connect
 
@@ -32,12 +32,16 @@ Then try: *"Check my Foundry status and show me my character."* More ideas are i
 **The extension:** Firefox updates it by itself. To get a new version now, open `about:addons` and choose **Check for Updates**
 from the gear menu.
 
-**The server:** each time it starts, it asks GitHub for a newer [release](https://github.com/mbround18/foundryvtt-client-mcp/releases),
-checks the download and replaces its own file. The new version runs from your next Claude session, or once you reconnect it
-with `/mcp`. Claude tells you when your extension is already ahead of it. To turn this off, set `FOUNDRY_MCP_AUTO_UPDATE=off`
-for the server.
+**The server:** it looks for a newer [release](https://github.com/mbround18/foundryvtt-client-mcp/releases) when it starts and about
+once an hour in use. The extension's icon then says **new**: open the popup and press **Update server**. The new version runs
+from your next Claude session, or once you reconnect it with `/mcp`. Claude can tell you about an update but cannot install one.
 
-Versions 0.1.1 and older cannot do this, so download those once more. The same command helps if an update ever fails:
+An update is offered only if the developer signed it with a key that is not on GitHub, and the download must match that
+signature. If the popup says an update was refused, do not download that release by hand either.
+
+Set `FOUNDRY_MCP_AUTO_UPDATE` for the server to change this: `on` installs signed updates without asking, `off` never looks for them.
+
+Versions 0.1.1 and older cannot do this, so download those once more by hand. This also helps if an update fails to install:
 
 ```bash
 curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
@@ -66,3 +70,15 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 
 Several Claude sessions can use the game at once; they share the connection. To stop using a site, remove its permission
 in `about:addons`. To change the port, set `FOUNDRY_MCP_PORT` for the server and the same port in the popup.
+
+## Checking a release yourself
+
+Every signed release has `release.json`, with the checksums, and `release.json.sig`. In a folder with those and the server file:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/mbround18/foundryvtt-client-mcp/main/docs/release-signers
+ssh-keygen -Y verify -f release-signers -I mbround18 -n release@mbround18 -s release.json.sig < release.json
+sha256sum foundryvtt-client-mcp.mjs   # compare with release.json
+```
+
+The extension is not listed there, because Mozilla signs it and Firefox checks that.

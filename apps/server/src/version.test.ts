@@ -3,7 +3,10 @@ import { updateNotice } from "./version.ts";
 
 test("speaks up only when the server is the older one", () => {
   expect(updateNotice("0.1.9", "0.1.10")).toMatch(/server is version 0\.1\.9, but their browser extension is 0\.1\.10/);
-  expect(updateNotice("0.1.9", "0.1.10", "0.1.10")).toMatch(/updated itself from 0\.1\.9 to 0\.1\.10.*reconnect/);
+  const update = { version: "0.1.10", date: "2027-01-04" };
+  expect(updateNotice("0.1.9", undefined, { state: "available", ...update })).toMatch(/0\.1\.10.*is available.*Only they can/);
+  expect(updateNotice("0.1.9", "0.1.10", { state: "installed", ...update })).toMatch(/0\.1\.10.*is installed.*reconnect/);
+  expect(updateNotice("0.1.9", "0.1.10", { state: "blocked", problem: "Refused." })).toMatch(/Refused.*stays at 0\.1\.9/);
   expect(updateNotice("0.1.10", "0.1.10")).toBeUndefined();
   expect(updateNotice("0.2.0", "0.1.10")).toBeUndefined();
 });
