@@ -534,7 +534,7 @@ export const tools = {
       mode: z
         .enum(["in_order", "shuffle", "all_at_once", "soundboard"])
         .optional()
-        .describe("soundboard plays only the sounds picked by hand. New playlists play in_order"),
+        .describe("soundboard plays only the sounds picked by hand. New playlists play in_order, as listed in `sounds`"),
       sounds: z
         .array(
           z.object({

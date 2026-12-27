@@ -21,7 +21,9 @@ export function soundHandlers(
     folder: playlist.folder?.name,
     mode: modeName(playlist.mode),
     playing: !!playlist.playing,
+    // In the order they play, which is by name unless the playlist is sorted by hand.
     sounds: [...playlist.sounds]
+      .sort((a: any, b: any) => playlist._sortSounds(a, b))
       .filter((s: any) => playlist.isOwner || s.playing)
       .map((s: any) => ({
         uuid: s.uuid,
@@ -67,6 +69,7 @@ export function soundHandlers(
       if (!playlist && !cls.canUserCreate(game.user)) throw new Error("This user may not make playlists.");
 
       const added: object[] = [];
+      const last = Math.max(0, ...[...(playlist?.sounds ?? [])].map((s: any) => s.sort));
       const changed: any[] = [];
       for (const { path, volume, name: given, ...rest } of sounds) {
         if (path !== undefined && !hasAudioExtension(path)) throw new Error(`"${path}" is not an audio file. Nothing was saved.`);
@@ -80,7 +83,7 @@ export function soundHandlers(
         };
         if (existing) changed.push({ doc: existing, before: existing.toObject(), fields });
         else if (path === undefined) throw new Error(`"${title}" is not in the playlist, and a new sound needs a path. Nothing was saved.`);
-        else added.push({ name: title, volume: toVolume(50), ...fields });
+        else added.push({ name: title, volume: toVolume(50), sort: last + (added.length + 1) * CONST.SORT_INTEGER_DENSITY, ...fields });
       }
       const own = {
         ...(name && { name }),
@@ -88,7 +91,7 @@ export function soundHandlers(
       };
 
       if (!playlist) {
-        playlist = await cls.create({ mode: CONST.PLAYLIST_MODES.SEQUENTIAL, ...own, sounds: added });
+        playlist = await cls.create({ mode: CONST.PLAYLIST_MODES.SEQUENTIAL, sorting: CONST.PLAYLIST_SORT_MODES.MANUAL, ...own, sounds: added });
         if (!playlist) throw new Error("Foundry cancelled the creation.");
         undo.record(`create playlist ${playlist.name}`, [undo.created(playlist)]);
         return describe(playlist);

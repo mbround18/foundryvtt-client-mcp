@@ -68,17 +68,21 @@ test("uploads sounds without replacing any, and plays them", async ({ run }) => 
     await expect(run("browse_files", { folder: "../.." })).rejects.toThrow("not a folder");
 
     const name = `Tavern ${unique()}`;
-    const list = await run("save_playlist", { name, sounds: [{ path: first.uploaded[0].path, repeat: true }, { name: "Two", path: second.uploaded[0].path, volume: 20 }] });
-    expect(list).toMatchObject({ name, mode: "in_order", sounds: [{ volume: 50, repeat: true }, { name: "Two", volume: 20 }] });
-    const louder = await run("save_playlist", { playlistUuid: list.uuid, mode: "shuffle", sounds: [{ name: "two", volume: 80 }] });
+    const list = await run("save_playlist", { name, sounds: [{ path: first.uploaded[0].path, repeat: true }, { name: "Bell", path: second.uploaded[0].path, volume: 20 }] });
+    expect(list).toMatchObject({ name, mode: "in_order", sounds: [{ volume: 50, repeat: true }, { name: "Bell", volume: 20 }] });
+    const louder = await run("save_playlist", { playlistUuid: list.uuid, mode: "shuffle", sounds: [{ name: "bell", volume: 80 }] });
     expect(louder).toMatchObject({ mode: "shuffle", sounds: [{}, { volume: 80 }] });
     await run("undo_last_change");
     expect(await run("list_playlists", { query: name })).toMatchObject([{ mode: "in_order", sounds: [{}, { volume: 20 }] }]);
 
+    // They play as listed, not by name as Foundry would.
     const loop = list.sounds[0];
-    expect((await run("play_sound", { uuid: loop.uuid, action: "play" })).nowPlaying).toContain(`${name}: ${loop.name}`);
-    expect((await run("play_sound", { uuid: list.uuid, action: "next" })).nowPlaying).toEqual([`${name}: Two`]);
+    expect((await run("play_sound", { uuid: list.uuid, action: "play" })).nowPlaying).toEqual([`${name}: ${loop.name}`]);
+    expect((await run("play_sound", { uuid: list.uuid, action: "next" })).nowPlaying).toEqual([`${name}: Bell`]);
     expect((await run("play_sound", { action: "stop" })).nowPlaying).toEqual([]);
+    const longer = await run("save_playlist", { playlistUuid: list.uuid, sounds: [{ name: "Alarm", path: second.uploaded[0].path }] });
+    expect(longer.sounds.map((s: any) => s.name)).toEqual([loop.name, "Bell", "Alarm"]);
+    await run("undo_last_change");
     await run("undo_last_change"); // The playlist itself; having been played does not count as an edit.
     expect(await run("list_playlists", { query: name })).toEqual([]);
   } finally {
