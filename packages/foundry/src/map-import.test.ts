@@ -50,8 +50,8 @@ beforeEach(() => {
 });
 
 test("is on offer only with the module, its method and the user's permissions", async () => {
-  expect(listFeatures(env)).toEqual(["map-import"]);
-  const without = (change: object) => listFeatures({ ...env, ...change });
+  expect(listFeatures(env)).toContain("map-import");
+  const without = (change: object) => listFeatures({ ...env, ...change }).filter((f) => f === "map-import");
   expect(without({ DDImporter: undefined })).toEqual([]);
   expect(without({ DDImporter: class {} })).toEqual([]);
   expect(without({ game: { ...env.game, modules: new Map([["dd-import", { active: false }]]) } })).toEqual([]);

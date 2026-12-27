@@ -10,9 +10,9 @@ export type History = Step[];
 
 const MAX_STEPS = 50;
 
-/** Bookkeeping that Foundry or the game system rewrites on its own, so a difference there is not an edit. */
-const comparable = (value: unknown) =>
-  JSON.stringify(value ?? null, (key, v) => (key === "_stats" || key === "flags" ? undefined : v));
+/** Bookkeeping that Foundry or the game system rewrites on its own, and what is playing, so a difference there is not an edit. */
+const NOT_EDITS = new Set(["_stats", "flags", "playing", "pausedTime", "seed"]);
+const comparable = (value: unknown) => JSON.stringify(value ?? null, (key, v) => (NOT_EDITS.has(key) ? undefined : v));
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const isObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v);

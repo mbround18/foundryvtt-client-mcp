@@ -4,7 +4,7 @@ const system = process.env.FOUNDRY_SYSTEM ?? "swade";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: system === "swade" ? ["play.spec.ts", "screenshots.spec.ts"] : `${system}.spec.ts`,
+  testMatch: ["gm.spec.ts", ...(system === "swade" ? ["play.spec.ts", "screenshots.spec.ts"] : [`${system}.spec.ts`])],
   globalSetup: "./setup.ts",
   // One world and one Gamemaster login, so tests take turns.
   workers: 1,

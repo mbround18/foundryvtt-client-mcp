@@ -92,6 +92,70 @@ files. Claude is offered the tool only then, so if it says it cannot import maps
 
 Undo removes the scene, but the picture stays in your world's folder.
 
+## Music and sounds
+
+- *"Upload the songs in ~/Music/tavern and make a shuffled playlist of them at 30% volume."*
+- *"Play the tavern playlist."* / *"Next track."* / *"Stop all sound."*
+- *"Make a soundboard with these six effects."*
+
+Everyone at the table hears what is played. If your own tab stays silent, click anywhere in it: browsers block sound until you do.
+
+### Audio from YouTube
+
+Foundry cannot play YouTube, so save the audio as a file first. [yt-dlp](https://github.com/yt-dlp/yt-dlp) does that; it needs
+[ffmpeg](https://ffmpeg.org) to make an mp3. Download only what you have the right to use, such as your own uploads or tracks
+whose licence allows it.
+
+1. Save the audio:
+
+   ```bash
+   yt-dlp --no-playlist -x --audio-format mp3 -o "~/Music/foundry/%(title)s.%(ext)s" "<video address>"
+   ```
+
+   In Claude Code you can ask instead: *"Get the audio of this video with yt-dlp"*. It asks before running the command.
+2. Then: *"Upload it to Foundry, add it to the Tavern playlist and loop it."*
+
+If the download fails, update yt-dlp first. YouTube changes often and old versions stop working.
+
+## Files
+
+- *"What music is already on the server?"*
+- *"Upload ~/art/mara.webp and use it as Mara's portrait and token."*
+- *"Put these ten maps in a folder called maps/chapter-2."*
+
+Claude can send audio, pictures and video from your computer, up to 90 MB each, and no other kind of file. Your GM has to allow you to
+upload, and only a GM can make folders. Without a folder, files go to your world's `audio`, `image` or `video` folder. A name that is taken
+gets a number, so nothing is replaced.
+
+Foundry has no way to move, rename or delete files, so neither has Claude. Do that on the server itself.
+
+## Macro bar
+
+- *"Put my pistol on slot 1 and Notice macro on slot 2."*
+- *"Clear page 3."*
+
+Items become the same buttons as when you drag them there. A GM can also put macros on a player's bar.
+
+## Players and modules
+
+For the GM:
+
+- *"Who plays whom?"*
+- *"Add a player called Sam, make their colour green and give them Aldous."*
+- *"Make Mara's player a trusted player."*
+- *"Set a password for Sam."* Claude opens Foundry's window and you type the password there. It never passes through Claude.
+- *"Turn on Dice So Nice."* Modules it needs come along. Changing modules takes a reload for everyone, so Claude asks when.
+
+Players can change their own colour, pronouns and character. New modules are installed on Foundry's setup screen, which Claude
+cannot reach.
+
+## Run the table
+
+- *"Show the players the letter from the baron."*
+- *"Take everyone to the cave."*
+- *"Roll on the forest encounters table, only for me."*
+- *"Pause the game."*
+
 ## Game settings
 
 - *"Is ammo management on? Turn it on."*
@@ -106,7 +170,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage, users and their colours and characters, macro bars, playlists, module choices | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders and users, uploaded files, what was played or shown to players |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.

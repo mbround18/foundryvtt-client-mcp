@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { MapFile } from "./map-file.ts";
+import type { MediaFile } from "./media-file.ts";
 
 const uuid = z.string().describe('Foundry UUID, e.g. "Actor.abc123" or "Actor.abc123.Item.def456"');
 const visibility = z.enum(["public", "gm", "blind", "self"]).default("public");
@@ -38,7 +39,7 @@ const add = { readOnlyHint: false, destructiveHint: false, openWorldHint: false 
 const overwrite = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 
 /** Things only some games can do. A tool that names one is offered only while the connected game reports it. */
-export type Feature = "map-import" | "d20-rules";
+export type Feature = "map-import" | "d20-rules" | "game-master" | "file-upload";
 
 export type ToolSpec = {
   description: string;
@@ -60,9 +61,9 @@ export const tools = {
   },
   search_documents: {
     description:
-      "Find actors, items, journals, roll tables or macros in the world that the user can see. Returns UUIDs for the other tools.",
+      "Find actors, items, journals, roll tables, macros, scenes, playlists or folders in the world that the user can see. Returns UUIDs for the other tools.",
     input: z.object({
-      documentName: z.enum(["Actor", "Item", "JournalEntry", "RollTable", "Macro"]),
+      documentName: z.enum(["Actor", "Item", "JournalEntry", "RollTable", "Macro", "Scene", "Playlist", "Folder"]),
       query: z.string().default("").describe("Case-insensitive part of the name; empty lists everything"),
       type: z.string().optional().describe('Subtype, e.g. "character" or "edge"'),
       ownedOnly: z.boolean().default(false),
@@ -115,7 +116,7 @@ export const tools = {
   },
   undo_last_change: {
     description:
-      "Put back the most recent create, edit, delete, compendium add, journal write or setting change made with these tools; call again to go further back. Refuses if someone changed the same thing since. Chat, rolls, bennies, statuses, token moves and combat turns cannot be undone. Forgotten when the tab reloads.",
+      "Put back the most recent create, edit, delete, compendium add, journal write, or change to a setting, user, playlist, macro bar or module made with these tools; call again to go further back. Refuses if someone changed the same thing since. Chat, rolls, bennies, statuses, token moves and combat turns cannot be undone. Forgotten when the tab reloads.",
     input: z.object({
       overwrite: z.boolean().default(false).describe("Undo even though it was changed since, losing that newer change. Ask the user first"),
     }),
@@ -434,12 +435,162 @@ export const tools = {
     }),
     annotations: overwrite,
   },
+  list_users: {
+    description:
+      "List the people in this game: role, colour, assigned character and who is online. Their ids are the keys of a document's `ownership`, where 2 is Observer and 3 is Owner.",
+    input: z.object({}),
+    annotations: read,
+  },
+  save_user: {
+    description:
+      "Change a user's name, role, colour, pronouns or assigned character, or add a new user when `user` is left out. GMs can do this for others; players only for themselves, without name and role. Assigning a character as GM also makes the user its owner. Confirm with the user before adding someone or changing a role. For passwords use open_password_window.",
+    input: z.object({
+      user: z.string().optional().describe("Name or id of the user to change"),
+      name: z.string().min(1).optional(),
+      role: z.enum(["none", "player", "trusted", "assistant", "gamemaster"]).optional().describe('"none" locks them out'),
+      color: z.string().regex(/^#[0-9a-f]{6}$/i, "Use a colour like #3366cc").optional(),
+      pronouns: z.string().max(40).optional(),
+      characterUuid: uuid.nullable().optional().describe("Actor to assign; null releases the current one"),
+    }),
+    annotations: overwrite,
+  },
+  open_password_window: {
+    description:
+      "Open Foundry's window for a user in the user's own tab, where they type or wipe the password themselves. Passwords never go through this conversation: do not ask for one, suggest one, or accept one here.",
+    input: z.object({ user: z.string().describe("Name or id") }),
+    annotations: add,
+  },
+  list_modules: {
+    description: "List the add-on modules installed on the Foundry server, and which are on in this world. Installing new ones is only possible on Foundry's setup screen.",
+    input: z.object({ query: z.string().default(""), activeOnly: z.boolean().default(false) }),
+    annotations: read,
+  },
+  set_modules: {
+    description:
+      "Turn installed modules on or off for this world. Modules they need are turned on too. Takes effect after reload_game, which interrupts everyone, so ask the user when to do that.",
+    input: z.object({
+      enable: z.array(z.string()).default([]).describe("Module ids or exact titles"),
+      disable: z.array(z.string()).default([]),
+    }),
+    annotations: overwrite,
+    feature: "game-master",
+  },
+  reload_game: {
+    description:
+      "Reload the Foundry page, as needed after changing modules and some settings. The connection comes back by itself after some seconds. Earlier changes can no longer be undone, and unsaved text in open windows is lost, so ask first.",
+    input: z.object({ everyone: z.boolean().default(false).describe("Reload every player's page too. Needed after changing modules; GM only") }),
+    annotations: overwrite,
+  },
+  get_hotbar: {
+    description: "See what is on the macro bar at the bottom of the screen: slots 1 to 50, ten to a page.",
+    input: z.object({ user: z.string().optional().describe("Name or id of another user; GM only") }),
+    annotations: read,
+  },
+  set_hotbar: {
+    description:
+      "Fill, move or clear slots of the macro bar. A macro goes in as it is; an item becomes a button that uses it, and an actor, journal or roll table one that opens or rolls it. To move a button, set the new slot and clear the old one.",
+    input: z.object({
+      user: z.string().optional().describe("Name or id of another user, who can only be given macros; GM only"),
+      slots: z
+        .array(z.object({ slot: z.number().int().min(1).max(50), uuid: uuid.nullable().describe("null clears the slot") }))
+        .min(1)
+        .max(50),
+    }),
+    annotations: overwrite,
+  },
+  browse_files: {
+    description:
+      "List folders and media files in Foundry's storage, to use in sounds, portraits, tokens and scenes. Foundry itself offers no way to move, rename or delete files.",
+    input: z.object({
+      folder: z.string().default("").describe('e.g. "worlds/my-world/audio"; empty lists the top'),
+      kind: z.enum(["audio", "image", "video"]).optional(),
+      query: z.string().default("").describe("Part of the file name"),
+      limit: z.number().int().min(1).max(500).default(100),
+    }),
+    annotations: read,
+  },
+  upload_files: {
+    description:
+      "Copy audio, image or video files from the user's computer to Foundry's storage, up to 90 MB each. Only files the user asked for. Missing folders are created (GM only) and nothing is overwritten: a taken name gets a number. Files cannot be deleted from here. Returns the paths for save_playlist, or for `img` and other fields in update_document. For audio from a website, first save it as an mp3 or ogg with a tool the user has, such as yt-dlp.",
+    input: z.object({
+      paths: z.array(z.string()).min(1).max(50).describe("Full paths on the user's computer"),
+      folder: z.string().optional().describe('Folder in Foundry, e.g. "worlds/my-world/audio/tavern". Left out, this world\'s folder for that kind of file'),
+    }),
+    annotations: add,
+    feature: "file-upload",
+    timeoutMs: 180_000,
+  },
+  list_playlists: {
+    description: "List playlists with their sounds, volumes and what is playing now. Players only see what is playing, unless they own the playlist.",
+    input: z.object({ query: z.string().default("").describe("Part of a playlist or sound name") }),
+    annotations: read,
+  },
+  save_playlist: {
+    description:
+      "Make a playlist, or change one: its name, how it plays, and its sounds. A sound whose name is already in the playlist is changed, any other is added; remove one with delete_document.",
+    input: z.object({
+      playlistUuid: uuid.optional().describe("Leave out to make a new playlist"),
+      name: z.string().min(1).optional().describe("Required for a new playlist"),
+      mode: z
+        .enum(["in_order", "shuffle", "all_at_once", "soundboard"])
+        .optional()
+        .describe("soundboard plays only the sounds picked by hand. New playlists play in_order"),
+      sounds: z
+        .array(
+          z.object({
+            name: z.string().min(1).optional().describe("Left out, taken from the file's name"),
+            path: z.string().optional().describe("From browse_files or upload_files, or a web address of an audio file. Required for a new sound"),
+            volume: z.number().min(0).max(100).optional().describe("Slider position in percent; new sounds get 50"),
+            repeat: z.boolean().optional(),
+          }),
+        )
+        .max(200)
+        .default([]),
+    }),
+    annotations: overwrite,
+  },
+  play_sound: {
+    description: "Play, pause or stop a playlist or one of its sounds, or skip to another track. Everyone at the table hears it, so only when the user asks.",
+    input: z.object({
+      uuid: uuid.optional().describe("A playlist or sound from list_playlists; leave out to pause or stop everything"),
+      action: z.enum(["play", "pause", "stop", "next", "previous"]),
+    }),
+    annotations: overwrite,
+  },
+  show_scene: {
+    description: "Open an existing scene for the user, and for the players too if they ask. Find it with search_documents.",
+    input: z.object({ sceneUuid: uuid, activate: z.boolean().default(false).describe("Also move every player to it. Only when the user asks") }),
+    annotations: overwrite,
+    feature: "game-master",
+  },
+  show_to_players: {
+    description: "Pop up a journal, one of its pages, or a picture on the players' screens. It cannot be taken back, so only when the user asks.",
+    input: z.object({
+      journalUuid: uuid.optional().describe("A journal or a page of one"),
+      image: z.string().optional().describe("Path of a picture from browse_files or a document's img, in place of a journal"),
+      users: z.array(z.string()).default([]).describe("Names or ids; empty means everyone"),
+      evenWithoutPermission: z.boolean().default(false).describe("Show a journal also to players who may not open it. Say so to the user first"),
+    }),
+    annotations: overwrite,
+    feature: "game-master",
+  },
+  pause_game: {
+    description: "Pause the game for everyone, or carry on.",
+    input: z.object({ paused: z.boolean() }),
+    annotations: overwrite,
+    feature: "game-master",
+  },
+  roll_table: {
+    description: "Roll on a roll table and post the result to chat, for random encounters, loot and the like. Find tables with search_documents or search_compendiums.",
+    input: z.object({ tableUuid: uuid, visibility }),
+    annotations: add,
+  },
 } as const satisfies Record<string, ToolSpec>;
 
 export type ToolName = keyof typeof tools;
 export type ToolInput<N extends ToolName> = z.output<(typeof tools)[N]["input"]>;
 /** What the server adds to a call before it goes to the browser, which cannot read the user's files. */
-type Added = { import_map: { map: MapFile } };
+type Added = { import_map: { map: MapFile }; upload_files: { file: MediaFile } };
 export type ToolHandlers = {
   [N in ToolName]: (args: ToolInput<N> & (N extends keyof Added ? Added[N] : unknown)) => unknown;
 };

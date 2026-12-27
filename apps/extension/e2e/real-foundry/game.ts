@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { test as base, type Page } from "@playwright/test";
 import { readMap } from "../../../server/src/map-file.ts";
+import { uploadAll } from "../../../server/src/media-file.ts";
 import { tools, type ToolName } from "../../../../packages/contract/src/tools.ts";
 
 const pageScript = join(import.meta.dirname, "../../dist/page.js");
@@ -20,10 +21,7 @@ export async function joinGame(page: Page): Promise<Run> {
   await page.evaluate("foundry.nue.Tour.activeTour?.exit(), game.togglePause(false, { broadcast: true })");
   await page.addScriptTag({ path: pageScript });
 
-  return async (tool, args = {}) => {
-    // The server fills in defaults and loads maps this way before a call reaches the page.
-    const parsed: any = tools[tool].input.parse(args);
-    if (tool === "import_map") Object.assign(parsed, await readMap(parsed.path));
+  const send = async (tool: ToolName, parsed: any) => {
     const answer = await page.evaluate(
       ({ tool, args }) =>
         new Promise<any>((resolve) => {
@@ -41,6 +39,13 @@ export async function joinGame(page: Page): Promise<Run> {
     );
     if (!answer.ok) throw new Error(answer.error);
     return answer.result;
+  };
+  return async (tool, args = {}) => {
+    // The server fills in defaults and loads files this way before a call reaches the page.
+    const { paths, ...parsed }: any = tools[tool].input.parse(args);
+    if (tool === "import_map") Object.assign(parsed, await readMap(parsed.path));
+    if (tool === "upload_files") return uploadAll(paths, (file) => send(tool, { ...parsed, file }));
+    return send(tool, paths ? { ...parsed, paths } : parsed);
   };
 }
 

@@ -49,7 +49,9 @@ Then reconnect it with `/mcp` in Claude Code, or start a new session.
 - Chat, rolls and token moves are visible to the table. Tell your group you are using it.
 - Edits are live. Ask Claude to undo one; [what can be undone](using.md#undo).
 - Some items open a choice window in Foundry when added. Claude can [answer it](using.md#pop-up-windows), or you can in the tab.
-- The server can read a map file (`.dd2vtt`, `.df2vtt` or `.uvtt`) you ask Claude to import, and no other kind of file.
+- The server can read map files (`.dd2vtt`, `.df2vtt`, `.uvtt`), audio, pictures and video that you ask Claude to import or upload, and no other
+  kind of file.
+- Passwords never pass through Claude. You type them in Foundry's own window.
 - Game content Claude reads is sent to Anthropic as part of your conversation.
 
 ## Troubleshooting

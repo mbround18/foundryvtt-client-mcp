@@ -18,14 +18,16 @@ const here = import.meta.dirname;
 const page = `<!doctype html><title>Fake Foundry</title><script>
   let game = {
     ready: true, paused: false, user: { name: "Mo", isGM: false, character: null }, users: [],
-    world: { title: "Test World" }, system: { id: "swade", title: "SWADE", version: "6" }, release: { version: "14.371" },
+    world: { id: "w", title: "Test World" }, system: { id: "swade", title: "SWADE", version: "6" }, release: { version: "14.371" },
   };
   const documentClass = { canUserCreate: () => true };
   var CONFIG = { Actor: { documentClass }, Item: { documentClass }, JournalEntry: { documentClass } };
   var CONST = {}, canvas = {};
 
   // The Universal Battlemap Importer module, as far as the map tool uses it. Only switched on at /game?maps.
-  var foundry = { applications: { apps: { FilePicker: { implementation: { browse: async () => ({ files: [] }) } } } } };
+  var foundry = { applications: { apps: { FilePicker: { implementation: {
+    browse: async () => ({ files: [] }), upload: async (_source, folder, file) => ({ path: folder + "/" + file.name + "?" + file.size }),
+  } } } } };
   let created;
   var Hooks = { on: (_name, fn) => (created = fn), off() {} };
   class DDImporter {
@@ -36,7 +38,7 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
     }
   }
   CONFIG.Scene = { documentClass };
-  Object.assign(game.user, { id: "mo", can: () => true });
+  Object.assign(game.user, { id: "mo", can: () => location.search === "?maps" });
   Object.assign(game, { modules: new Map([["dd-import", { active: location.search === "?maps" }]]), settings: { get: () => ({}) } });
 </script>`;
 
@@ -176,7 +178,8 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   await driver.get(`${base}/game?maps`);
   for (const session of [mcp, second]) {
     await driver.wait(async () => (await session.names()).includes("import_map"), 10_000);
-    assert.equal(session.toolChanges(), 1);
+    await driver.wait(async () => (await session.names()).includes("upload_files"), 10_000);
+    assert.equal(session.toolChanges(), 2);
   }
   // As large as real maps get, and through both sessions.
   const path = join(tmp, "Camp.dd2vtt");
@@ -186,6 +189,14 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   assert.equal(imported.isError, undefined, imported.content[0].text);
   assert.equal(JSON.parse(imported.content[0].text).uuid, `Scene.${image.length}`);
   rmSync(path);
+  // The largest upload the server lets through.
+  const size = 90 * 1024 * 1024;
+  const song = join(tmp, "Long.mp3");
+  writeFileSync(song, Buffer.alloc(size, 1));
+  const uploaded = (await second.request("tools/call", { name: "upload_files", arguments: { paths: [song] } })).result;
+  assert.equal(uploaded.isError, undefined, uploaded.content[0].text);
+  assert.equal(JSON.parse(uploaded.content[0].text).uploaded[0].path, `worlds/w/audio/Long.mp3?${size}`);
+  rmSync(song);
   await driver.get(`${base}/game?x=1`);
   await driver.wait(async () => !(await mcp.names()).includes("import_map"), 10_000);
 

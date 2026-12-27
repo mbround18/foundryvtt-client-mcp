@@ -5,12 +5,18 @@ import { d20Handlers } from "./d20.ts";
 import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import { dialogHandlers } from "./dialogs.ts";
 import type { FoundryEnv } from "./env.ts";
+import { fileHandlers } from "./files.ts";
+import { hotbarHandlers } from "./hotbar.ts";
 import { mapImportHandlers } from "./map-import.ts";
+import { moduleHandlers } from "./modules.ts";
 import { describeFields } from "./schema.ts";
 import { distanceBetween, squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
+import { soundHandlers } from "./sounds.ts";
 import { swadeHandlers } from "./swade.ts";
+import { tableHandlers } from "./table.ts";
 import { recorder, type History } from "./undo.ts";
+import { userHandlers } from "./users.ts";
 
 const ref = (doc: any) => ({ uuid: doc.uuid, name: doc.name, type: doc.type });
 const matches = (name: string | undefined, query: string) => (name ?? "").toLowerCase().includes(query.toLowerCase());
@@ -21,6 +27,8 @@ const savedPosition = (token: any): { x: number; y: number } => ({ x: token._sou
 
 /** SWADE sets up no token bars, so its wounds would go unseen. Ignored where an actor has no such value. */
 const ALWAYS_TRACKED = ["wounds", "fatigue"];
+
+const GM_NAMED = new Set(["Scene", "Playlist", "Folder"]);
 
 /** One handler per tool, run inside the Foundry page as the logged-in user. */
 export function createHandlers(env: FoundryEnv, history: History): ToolHandlers {
@@ -39,6 +47,12 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
     ...dialogHandlers(env, undo),
+    ...userHandlers(env, undo),
+    ...moduleHandlers(env, undo),
+    ...hotbarHandlers(env, undo),
+    ...fileHandlers(env),
+    ...soundHandlers(env, undo),
+    ...tableHandlers(env),
 
     foundry_status() {
       const { user } = game;
@@ -61,7 +75,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         .get(documentName)
         .filter(
           (d: any) =>
-            d.testUserPermission(game.user, "LIMITED") &&
+            // The names of scenes, playlists and folders can give things away; players see some of them only by other names.
+            (GM_NAMED.has(documentName) ? d.isOwner : d.testUserPermission(game.user, "LIMITED")) &&
             (!ownedOnly || d.isOwner) &&
             (!type || d.type === type) &&
             matches(d.name, query),
@@ -126,6 +141,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
 
     async update_document({ uuid, changes }) {
       const doc = await owned(env, uuid);
+      // A password must not pass through here, and Foundry has rules of its own for the rest.
+      if (doc.documentName === "User") throw new Error("Use save_user, set_hotbar or open_password_window for users.");
       // "-=name" removes a field, which is reported under its plain name.
       const paths = leafPaths(changes).map((p) => p.replace("-=", ""));
       const embedded = paths.map((p) => p.split(".")[0]!).find((key) => key in (doc.collections ?? {}));
@@ -141,6 +158,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     async delete_document({ uuid }) {
       const doc = await owned(env, uuid);
       const { documentName, name, parent } = doc;
+      if (doc === game.user) throw new Error("That is the user themselves.");
       const deleted = doc.toObject();
       const siblings = (): any[] => (parent ? [...parent.getEmbeddedCollection(documentName)] : [doc]);
       const before = siblings().map((d) => d.toObject());
@@ -149,6 +167,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       const what = `delete ${name}`;
       let impossible: string | undefined;
       if (documentName === "Folder") impossible = "Foundry moved the folder's contents out of it.";
+      else if (documentName === "User") impossible = "their password is gone. Add them again and set a new one.";
       else if (!parent && !classOf(documentName).canUserCreate(game.user)) {
         impossible = `this user may not create ${documentName} documents.`;
       }

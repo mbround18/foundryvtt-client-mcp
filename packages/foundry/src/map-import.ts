@@ -1,5 +1,6 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import type { FoundryEnv } from "./env.ts";
+import { cleanName, freeName } from "./files.ts";
 import { showScene } from "./scene.ts";
 import type { recorder } from "./undo.ts";
 
@@ -15,21 +16,6 @@ export const canImportMaps = ({ game, CONFIG, DDImporter }: FoundryEnv): boolean
 export function mapImportHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder>): Pick<ToolHandlers, "import_map"> {
   const { game, Hooks, DDImporter } = env;
 
-  /** An upload replaces a file of the same name without asking, and another scene may be using it. */
-  async function freeName(wanted: string, source: string, folder: string, bucket: string): Promise<string> {
-    const picker = env.foundry.applications.apps.FilePicker.implementation;
-    let files: string[];
-    try {
-      ({ files } = await picker.browse(source, folder, { bucket }));
-    } catch {
-      return `${wanted}-${Date.now().toString(36)}`; // The user may upload but not look.
-    }
-    const taken = new Set(files.map((f) => decodeURIComponent(f.split("/").at(-1)!).replace(/\.[^.]*$/, "").toLowerCase()));
-    let name = wanted;
-    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${wanted}-${n}`;
-    return name;
-  }
-
   return {
     async import_map({ path: fileName, name, activate, map }) {
       if (!canImportMaps(env)) {
@@ -42,7 +28,7 @@ export function mapImportHandlers(env: FoundryEnv, undo: ReturnType<typeof recor
       const source = chosen.source || "data";
       const bucket = chosen.bucket || "";
       const path = chosen.path || `worlds/${game.world.id}`;
-      const image = await freeName(base.replace(/[^\p{L}\p{N}_-]+/gu, "-"), source, path, bucket);
+      const image = await freeName(env, cleanName(base), source, path, bucket);
 
       // The module does not hand back the scene it makes.
       let scene: any;

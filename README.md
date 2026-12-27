@@ -42,6 +42,9 @@ Journals can link to your characters, and Claude can revise them as the story mo
   [Universal Battlemap Importer](docs/guides/using.md#import-a-map-file) module
 - **Look up rules** in the journals of your compendiums: *"What do the rules say about cover?"*
 - **Talk and roll:** read chat, speak in character, roll dice, move your token
+- **Set the mood:** [upload music](docs/guides/using.md#music-and-sounds) and pictures, build playlists, play and stop them
+- **Manage the game** as the GM: players, their colours and characters, modules, scenes, handouts and pausing
+- **Fill your macro bar** with items and macros
 - **Change settings** you have access to: *"Turn ammo management on."*
 - **Undo** Claude's edits step by step, without overwriting someone else's newer change
 
@@ -72,6 +75,7 @@ The [setup guide](docs/guides/setup.md) has more detail and troubleshooting.
 | --- | :---: | :---: | :---: |
 | Characters, journals, compendiums, settings, undo | ✓ | ✓ | ✓ |
 | Chat, dice formulas, tokens, maps, combat turns | ✓ | ✓ | ✓ |
+| Players, modules, music, files, macro bar | ✓ | ✓ | ✓ |
 | Skill, attack and damage rolls from the sheet | | ✓ | ✓ |
 | Saving throws, death saves and recovery checks | | ✓ | |
 | Damage applied with resistances, and healing | | ✓ | |
