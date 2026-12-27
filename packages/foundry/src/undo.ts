@@ -2,7 +2,7 @@ import { getPath } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 
 /** One reversible effect of a tool call. `conflict` explains why reverting would lose someone's later work; `revert` says what it could not restore. */
-type Part = { conflict: () => Promise<string | null>; revert: () => Promise<string | void> };
+export type Part = { conflict: () => Promise<string | null>; revert: () => Promise<string | void> };
 type Step = { what: string; parts: Part[]; impossible?: string };
 
 /** Kept by the page, so it lasts until the tab reloads. Oldest first. */
@@ -10,8 +10,8 @@ export type History = Step[];
 
 const MAX_STEPS = 50;
 
-/** Bookkeeping that Foundry or the game system rewrites on its own, and what is playing, so a difference there is not an edit. */
-const NOT_EDITS = new Set(["_stats", "flags", "playing", "pausedTime", "seed"]);
+/** Bookkeeping that Foundry or the game system rewrites on its own, and what is playing or on show, so a difference there is not an edit. */
+const NOT_EDITS = new Set(["_stats", "flags", "active", "playing", "pausedTime", "seed"]);
 const comparable = (value: unknown) => JSON.stringify(value ?? null, (key, v) => (NOT_EDITS.has(key) ? undefined : v));
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

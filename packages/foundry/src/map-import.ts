@@ -1,7 +1,7 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import type { FoundryEnv } from "./env.ts";
 import { cleanName, freeName } from "./files.ts";
-import { showScene } from "./scene.ts";
+import { returning, showScene } from "./scene.ts";
 import type { recorder } from "./undo.ts";
 
 const MODULE = "dd-import";
@@ -30,6 +30,7 @@ export function mapImportHandlers(env: FoundryEnv, undo: ReturnType<typeof recor
       const path = chosen.path || `worlds/${game.world.id}`;
       const image = await freeName(env, cleanName(base), source, path, bucket);
 
+      const back = returning(env);
       // The module does not hand back the scene it makes.
       let scene: any;
       const hook = Hooks.on("createScene", (made: any, _options: unknown, userId: string) => {
@@ -57,7 +58,7 @@ export function mapImportHandlers(env: FoundryEnv, undo: ReturnType<typeof recor
       if (!scene) throw new Error("The importer finished without making a scene. Look for a message in Foundry.");
       // Without any light, a map with walls is black for the players.
       if (!map.lights.length) await scene.update({ "environment.globalLight.enabled": true });
-      undo.record(`import map ${title}`, [undo.created(scene)]);
+      undo.record(`import map ${title}`, [undo.created(scene), back(scene)]);
 
       const doors = scene.walls.filter((w: any) => w.door > 0).length;
       return {

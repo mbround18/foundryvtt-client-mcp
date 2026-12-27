@@ -173,10 +173,21 @@ test("runs the table: pause, scenes and roll tables", async ({ page, run }) => {
   expect(await run("pause_game", { paused: true })).toEqual({ paused: true });
   expect(await run("pause_game", { paused: false })).toEqual({ paused: false });
 
+  const welcome = await page.evaluate("game.scenes.active.uuid");
   const scene = await run("create_scene", { name: `Camp ${unique()}` });
   const other = await run("create_scene", { name: `Cave ${unique()}` });
   expect((await run("search_documents", { documentName: "Scene", query: scene.name })).results.map((s: any) => s.uuid)).toEqual([scene.uuid]);
   expect(await run("show_scene", { sceneUuid: scene.uuid })).toMatchObject({ shown: true });
+
+  // Undoing a new scene goes back to the one before, for the players too.
+  const showing = () => page.evaluate("[canvas.scene?.id, game.scenes.active?.id]");
+  await run("show_scene", { sceneUuid: other.uuid, activate: true });
+  await run("show_scene", { sceneUuid: scene.uuid });
+  const before = await showing();
+  await run("create_scene", { name: `Mistake ${unique()}`, activate: true });
+  expect(await showing()).not.toEqual(before);
+  await run("undo_last_change");
+  expect(await showing()).toEqual(before);
 
   const table = await run("create_document", {
     documentName: "RollTable",
@@ -184,6 +195,7 @@ test("runs the table: pause, scenes and roll tables", async ({ page, run }) => {
   });
   expect(await run("roll_table", { tableUuid: table.uuid })).toMatchObject({ table: "Weather", total: 1, results: [{ text: "Heavy rain" }] });
   await expect(run("show_to_players", { image: "icons/svg/book.svg" })).rejects.toThrow("online");
+  await run("show_scene", { sceneUuid: welcome, activate: true }); // Without an active scene the next login has no map.
   for (const { uuid } of [table, other, scene]) await run("delete_document", { uuid });
   expect(await page.evaluate("game.paused")).toBe(false);
 });

@@ -1,4 +1,5 @@
 import type { FoundryEnv } from "./env.ts";
+import type { Part } from "./undo.ts";
 
 const LOADING_MS = 15_000;
 
@@ -15,6 +16,24 @@ export async function showScene({ canvas }: FoundryEnv, scene: any, activate: bo
     active: scene.active, shown,
     ...(!shown && { note: "Foundry did not switch to it. The user has to open it before tokens are placed." }),
   };
+}
+
+/**
+ * Undoing a new scene would leave a blank screen. Call before it is made; the function it returns gives the part that goes
+ * back to the scene before, for the players too if they were moved. A user who has since gone elsewhere stays there.
+ */
+export function returning(env: FoundryEnv): (made: any) => Part {
+  const viewed = env.canvas?.scene;
+  const active = env.game.scenes?.active;
+  const exists = (scene: any) => scene && env.game.scenes?.get(scene.id);
+  return (made) => ({
+    conflict: async () => null,
+    async revert() {
+      const leaving = env.canvas?.scene?.id === made.id;
+      if (made.active && exists(active)) await showScene(env, active, true);
+      if (leaving && exists(viewed)) await showScene(env, viewed, false);
+    },
+  });
 }
 
 /** Where a square starts, and which square a point is in. A gridless map, Savage Worlds' default, counts pixels otherwise. */

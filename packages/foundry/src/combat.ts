@@ -1,7 +1,7 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { owned, readable } from "./access.ts";
 import type { FoundryEnv } from "./env.ts";
-import { showScene, topLeftOf } from "./scene.ts";
+import { returning, showScene, topLeftOf } from "./scene.ts";
 import type { recorder } from "./undo.ts";
 
 /** Fights waiting for someone to pick an action card in a Foundry window. Drawing again meanwhile would waste cards. */
@@ -96,6 +96,7 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
     async create_scene({ name, columns, rows, activate }) {
       const cls = classOf("Scene");
       if (!cls.canUserCreate(game.user)) throw new Error("This user may not create scenes.");
+      const back = returning(env);
       const scene = await cls.create({
         name,
         width: columns * GRID_SIZE,
@@ -105,7 +106,7 @@ export function combatHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder
         tokenVision: false, // An open field without lights would otherwise be black for the players.
       });
       if (!scene) throw new Error("Foundry cancelled the creation.");
-      undo.record(`create scene ${name}`, [undo.created(scene)]);
+      undo.record(`create scene ${name}`, [undo.created(scene), back(scene)]);
       return { uuid: scene.uuid, name: scene.name, columns, rows, ...(await showScene(env, scene, activate)) };
     },
 
