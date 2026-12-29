@@ -49,8 +49,8 @@ test("shows the running version, asks once for the others, and names what the bu
   await becomes({ version: "0.1.3", versions: { list } });
   await vi.advanceTimersByTimeAsync(5_000);
   expect(sent.filter((m) => m.type === "list_versions")).toHaveLength(1);
-  expect([menu().value, button().disabled, button().textContent]).toEqual(["0.1.3", false, "Reinstall 0.1.3"]);
-  for (const [version, action, hint] of [["0.1.2", "Switch to 0.1.2", "Older than"], ["0.1.4", "Update server", ""]] as const) {
+  expect([menu().value, button().disabled, button().textContent]).toEqual(["0.1.4", false, "Update server"]);
+  for (const [version, action, hint] of [["0.1.3", "Reinstall 0.1.3", ""], ["0.1.2", "Switch to 0.1.2", "Older than"], ["0.1.4", "Update server", ""]] as const) {
     menu().value = version;
     menu().dispatchEvent(new Event("change"));
     await vi.advanceTimersByTimeAsync(2_000);
@@ -67,16 +67,23 @@ test("shows the running version, asks once for the others, and names what the bu
 
 test("a server up to 0.1.2, which knows no list, can still be updated", async () => {
   await open({ version: "0.1.2" });
-  expect(text("update-hint")).toContain("only be updated");
-  expect(button().disabled).toBe(true);
+  expect(text("update-hint")).toContain("too old for the menu");
+  expect([menu().textContent, button().disabled]).toEqual(["Not available", true]);
   await becomes({ version: "0.1.2", update: { state: "available", version: "0.1.4", date } });
   expect([menu().value, button().disabled, button().textContent]).toEqual(["0.1.4", false, "Update server"]);
+  expect(text("update-hint")).toBe("");
   expect(text("update-trust")).toContain("Signed by the developer");
+});
+
+test("says to reconnect when the session runs a build from before the menu", async () => {
+  await open({ version: "0.1.0-dev" });
+  expect(text("update-hint")).toContain("Reconnect it with /mcp");
+  expect([menu().textContent, button().textContent, button().disabled]).toEqual(["Not available", "Install latest", true]);
 });
 
 test("warns that a build from source is replaced, and shows why a version was not installed", async () => {
   await open({ version: "0.1.0-dev", versions: { list, problem: "0.1.3 was not installed." } });
-  expect([menu().value, button().textContent]).toEqual(["0.1.4", "Switch to 0.1.4"]);
+  expect([menu().value, button().textContent]).toEqual(["0.1.4", "Install latest (0.1.4)"]);
   expect(text("update-hint")).toContain("built from source");
   expect(text("update-problem")).toBe("0.1.3 was not installed.");
 });

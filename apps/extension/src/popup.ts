@@ -41,7 +41,8 @@ function fillVersions({ server }: Report) {
   // Known before the list arrives, and all that servers up to 0.1.2 can do.
   if (offer && !choices.some((c) => c.version === offer.version)) choices.unshift({ version: offer.version, date: offer.date });
   const installed = update?.state === "installed" ? update.version : undefined;
-  const now = JSON.stringify([choices, server?.version, offer?.version, installed]);
+  const empty = !server ? "Not connected" : !server.versions ? "Not available" : server.versions.problem ? "No list" : "Looking for versions…";
+  const now = JSON.stringify([choices, server?.version, installed, empty]);
   if (now === listed) return;
   listed = now;
   const kept = version.dataset.chosen;
@@ -53,8 +54,10 @@ function fillVersions({ server }: Report) {
       return option;
     }),
   );
-  const wanted = [kept, offer?.version, installed, server?.version].find((v) => choices.some((c) => c.version === v));
+  // The newest comes first, so it is the default until the user chooses.
+  const wanted = [kept, installed, choices[0]?.version].find((v) => choices.some((c) => c.version === v));
   if (wanted) version.value = wanted;
+  else version.add(Object.assign(document.createElement("option"), { value: "", textContent: empty }));
 }
 
 function showServer(report: Report) {
@@ -78,7 +81,10 @@ function showServer(report: Report) {
   element<HTMLAnchorElement>("update-notes").href = `${RELEASES}/tag/v${chosen}`;
 
   let hint = "";
-  if (server && !server.versions) hint = "This server can only be updated, not switched to another version.";
+  if (running && !server.versions && !chosen)
+    hint = isRelease(running)
+      ? "This server is too old for the menu. A newer version appears here once it finds one."
+      : "This session runs an older build. Reconnect it with /mcp in Claude Code to start the current one, then choose a version here.";
   else if (running && chosen && !isRelease(running)) hint = "This server was built from source. Installing a release replaces that build.";
   else if (running && chosen && isNewer(running, chosen)) hint = "Older than the one running, so newer tools and fixes will be missing.";
   setText("update-hint", hint);
@@ -86,9 +92,11 @@ function showServer(report: Report) {
   const busy = update?.state === "installing";
   version.disabled = busy || !chosen;
   install.disabled = busy || !chosen;
-  let action = "Update server";
+  const latest = chosen === version.options[0]?.value;
+  let action = chosen || !running ? "Update server" : "Install latest";
   if (verified && update.problem) action = "Try again";
   else if (chosen && chosen === (update?.state === "installed" ? update.version : running)) action = `Reinstall ${chosen}`;
+  else if (chosen && running && latest && !isRelease(running)) action = `Install latest (${chosen})`;
   else if (chosen && running && !(isRelease(running) && isNewer(chosen, running))) action = `Switch to ${chosen}`;
   setText("install", action);
 }
