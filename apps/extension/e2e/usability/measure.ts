@@ -23,7 +23,8 @@ const FIRST_PORT = 30210;
 const LIMIT_MS = 180_000;
 const FEATURES = ["game-master", "create-scenes", "place-tokens", "browse-files", "file-upload", "use-items", system === "swade" ? "savage-worlds" : "d20-rules"];
 
-type Result = { ask: string; right: boolean; calls: string[]; errors: string[]; resultChars: number; tokens: number; seconds: number; answer: string };
+type Call = { tool: string; args: unknown; chars?: number };
+type Result = { ask: string; right: boolean; calls: Call[]; errors: string[]; resultChars: number; tokens: number; seconds: number; answer: string };
 
 /** Stands in for the extension: takes the server's calls to the page. */
 function connect(port: number, run: Run, signal: AbortSignal) {
@@ -65,13 +66,20 @@ async function put({ ask, says, done }: Request, port: number, run: Run, page: a
     { cwd: mkdtempSync(join(tmpdir(), "usability-")), stdio: ["ignore", "pipe", "inherit"], timeout: LIMIT_MS },
   );
   const result: Result = { ask, right: false, calls: [], errors: [], resultChars: 0, tokens: 0, seconds: 0, answer: "" };
+  const asked = new Map<string, Call>();
   for await (const line of createInterface({ input: claude.stdout })) {
     const event = JSON.parse(line);
     for (const part of Array.isArray(event.message?.content) ? event.message.content : []) {
-      if (part.type === "tool_use") result.calls.push(part.name.replace("mcp__foundry__", ""));
+      if (part.type === "tool_use") {
+        const call = { tool: part.name.replace("mcp__foundry__", ""), args: part.input };
+        asked.set(part.id, call);
+        result.calls.push(call);
+      }
       if (part.type !== "tool_result") continue;
       const text = typeof part.content === "string" ? part.content : (part.content ?? []).map((c: any) => c.text ?? "").join("");
       result.resultChars += text.length;
+      const call = asked.get(part.tool_use_id);
+      if (call) call.chars = text.length;
       if (part.is_error) result.errors.push(text.slice(0, 200));
     }
     if (event.type !== "result") continue;
