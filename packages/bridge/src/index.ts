@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   CloseCode,
   PROTOCOL_VERSION,
+  isFeatureList,
   tools,
   type Feature,
   type FromBrowser,
@@ -189,6 +190,7 @@ export class Bridge {
   }
 
   #learn(message: Features) {
+    if (!isFeatureList(message.features) || !["string", "undefined"].includes(typeof message.version)) return;
     this.#features = message;
     for (const session of this.#sessions) this.#send(session, message);
     this.#options.onFeatures(message.features, message.version);
