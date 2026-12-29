@@ -86,10 +86,9 @@ export function descriptionText(description: unknown): string {
 export const shorten = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
 
 /** The words around the first mention of `query`, or of its first word where all of its words are mentioned apart. */
-export function excerpt(description: unknown, query: string): string | undefined {
+export function excerpt(text: string, query: string): string | undefined {
   const words = wordsOf(query);
   if (!words.length) return undefined;
-  const text = descriptionText(description);
   const lower = text.toLowerCase();
   let at = lower.indexOf(query.toLowerCase());
   if (at < 0 && words.every((w) => lower.includes(w))) at = lower.indexOf(words[0]!);

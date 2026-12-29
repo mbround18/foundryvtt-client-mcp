@@ -2,7 +2,7 @@ import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable, statusesOf } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
 import { d20Handlers } from "./d20.ts";
-import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
+import { calculated, descriptionText, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import { dialogHandlers } from "./dialogs.ts";
 import { spellClass } from "./dnd5e.ts";
 import type { FoundryEnv } from "./env.ts";
@@ -239,7 +239,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
             const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
             entries.push({
               name: e.name,
-              text: inText && !journals ? String(getPath(e, "system.description") ?? "") : undefined,
+              text: inText && !journals && query ? descriptionText(getPath(e, "system.description")) : undefined,
               hit: { ...ref(e), pack: p.title, rules: e.system?.source?.rules || undefined, fields: shown },
             });
           }
@@ -251,7 +251,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
                 const content = child.text?.content;
                 entries.push({
                   name: child.name,
-                  text: child.isOwner ? content : stripSecrets(content),
+                  text: descriptionText(child.isOwner ? content : stripSecrets(content)),
                   hit: { ...ref(child), journal: journal.name, pack: p.title },
                 });
               }

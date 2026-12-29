@@ -269,6 +269,14 @@ test("compendium search reads text and fields without exposing secrets", async (
   });
   expect(await call("search_compendiums", { limit: 2 })).toMatchObject({ total: 3, nextOffset: 2, results: [{ name: "Brawny" }, { name: "Large Ears" }] });
   expect(await call("search_compendiums", { limit: 2, offset: 2 })).toEqual({ total: 3, results: [expect.objectContaining({ name: "Odd" })] });
+  // D&D and Pathfinder keep a description as { value }, which is read once however many names are looked for.
+  let reads = 0;
+  const potion = { name: "Potion", uuid: "potion", type: "consumable", system: { description: { get value() { reads++; return "<p>Regains hit points</p>"; } } } };
+  getIndex.mockResolvedValueOnce([potion] as any);
+  expect(await call("search_compendiums", { query: ["hit points", "regains", "object"], inText: true })).toMatchObject({
+    searches: [{ results: [{ name: "Potion", text: "Regains hit points" }] }, { total: 1 }, { total: 0 }],
+  });
+  expect(reads).toBeLessThan(4);
   // Several names are looked for in one go, each with its own answer.
   getIndex.mockClear();
   expect(await call("search_compendiums", { query: ["Large Ears", "Brawney"], fields: ["type"] })).toEqual({
