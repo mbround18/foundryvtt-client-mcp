@@ -205,7 +205,9 @@ test("a new spell goes into the entry it fits", async ({ run }) => {
   expect(await learn("Fear")).toMatchObject({ entry: null, next: expect.stringContaining("no spellcasting entry") });
   const arcane = await entry("Studies", "arcane", "spontaneous");
   expect(await learn("Fireball")).toMatchObject({ entry: "Studies" });
-  expect((await run("get_character", { actorUuid: hero })).spellcasting).toEqual([expect.objectContaining({ name: "Studies", spells: [expect.objectContaining({ name: "Fireball" })] })]);
+  expect(await run("get_character", { actorUuid: hero })).toMatchObject({
+    spellcasting: [{ id: arcane, name: "Studies", spells: [{ name: "Fireball" }] }], spellsWithoutEntry: [{ name: "Fear" }],
+  });
   expect(await learn("Bless")).toMatchObject({ entry: null, next: expect.stringContaining(arcane) });
   expect(await learn("Lay on Hands")).toMatchObject({ entry: null, next: expect.stringContaining("focus") });
   await entry("Devotion", "divine", "focus");

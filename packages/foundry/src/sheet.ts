@@ -147,10 +147,12 @@ const pf2e: Reader = async (actor, items) => {
 
   function casting(entry: any) {
     const spells = [...(entry.spells ?? [])];
-    if (!spells.length) return [];
+    // An empty one still has slots to fill, but rituals are listed for everyone.
+    if (!spells.length && !items.some((i) => i.id === entry.id)) return [];
     const byRank = (show: (slot: any) => unknown) => mapped(entry.system?.slots, show, (_s, key) => key.replace("slot", "rank "));
     const listed = entry.isPrepared && !entry.isFlexible;
     return [{
+      id: entry.id,
       name: entry.name,
       attack: signed(entry.statistic?.mod),
       saveDc: entry.statistic?.dc?.value,
@@ -160,6 +162,8 @@ const pf2e: Reader = async (actor, items) => {
     }];
   }
 
+  const entries: any[] = actor.spellcasting?.contents ?? [];
+  const filed = new Set(entries.flatMap((e) => [...(e.spells ?? [])].map((s: any) => s.id)));
   return {
     level: details?.level?.value,
     ancestry: ofType(items, "ancestry")[0]?.name,
@@ -189,7 +193,9 @@ const pf2e: Reader = async (actor, items) => {
       ready: s.ready,
       traits: some(s.item?.system?.traits?.value),
     }))),
-    spellcasting: some((actor.spellcasting?.contents ?? []).flatMap(casting)),
+    spellcasting: some(entries.flatMap(casting)),
+    // These can't be cast until system.location.value names an entry.
+    spellsWithoutEntry: some(ofType(items, "spell").filter((i) => !i.isRitual && !filed.has(i.id)).map((i) => ({ id: i.id, name: i.name, rank: i.rank }))),
     feats: names(ofType(items, "feat")),
     actions: some(names(ofType(items, "action"))),
     gear: items

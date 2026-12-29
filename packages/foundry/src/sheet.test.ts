@@ -116,13 +116,14 @@ test("a Pathfinder sheet has strikes with their damage, saves and what is left t
   const heal = item("spell", "Heal", {}, { rank: 1 });
   const damage = vi.fn(async (_options: any) => "1d4 + 1 piercing");
   const entry = {
-    name: "Divine", spells: [heal], statistic: { mod: 7, dc: { value: 17 } }, isPrepared: true,
+    id: "divine", name: "Divine", spells: [heal], statistic: { mod: 7, dc: { value: 17 } }, isPrepared: true,
     system: { slots: { slot1: { max: 3, prepared: [{ id: "heal", expended: true }, { id: "heal", expended: false }, { id: null }] }, slot2: { max: 0, prepared: [] } } },
   };
-  const oracle = { ...entry, name: "Occult", isPrepared: false, system: { slots: { slot1: { value: 2, max: 3 } } } };
+  const oracle = { ...entry, id: "occult", name: "Occult", isPrepared: false, system: { slots: { slot1: { value: 2, max: 3 } } } };
   actor(
     [
-      heal, item("class", "Cleric"), item("feat", "Toughness"),
+      heal, item("spell", "Fear", {}, { rank: 1 }), item("spell", "Raise Dead", {}, { rank: 5, isRitual: true }),
+      item("spellcastingEntry", "Divine"), item("spellcastingEntry", "Occult"), item("spellcastingEntry", "Arcane"), item("class", "Cleric"), item("feat", "Toughness"),
       item("weapon", "Dagger", { quantity: 1, equipped: { carryType: "held" } }),
       item("effect", "Cursed", { unidentified: true }), item("effect", "Blessed", {}),
     ],
@@ -133,7 +134,7 @@ test("a Pathfinder sheet has strikes with their damage, saves and what is left t
       movement: { speeds: { land: { value: 25 }, fly: null } }, details: { level: { value: 1 } },
       actions: [{ type: "strike", label: "Dagger", ready: true, item: { id: "dagger", system: { traits: { value: ["agile"] } } }, variants: [{ label: "+5" }, { label: "+1 (MAP -4)" }], damage }],
     },
-    { spellcasting: { contents: [entry, oracle, { name: "Rituals", spells: [] }] }, inventory: { coins: { gp: 15, sp: 0 } } },
+    { spellcasting: { contents: [entry, oracle, { ...oracle, id: "arcane", name: "Arcane", spells: [] }, { id: "rituals", name: "Rituals", spells: [] }] }, inventory: { coins: { gp: 15, sp: 0 } } },
   );
   game("pf2e");
   const found = await sheet();
@@ -143,9 +144,11 @@ test("a Pathfinder sheet has strikes with their damage, saves and what is left t
     effects: ["Blessed"], feats: ["Toughness"],
     strikes: [{ id: "dagger", name: "Dagger", toHit: ["+5", "+1 (MAP -4)"], damage: "1d4 + 1 piercing", ready: true, traits: ["agile"] }],
     spellcasting: [
-      { name: "Divine", attack: "+7", saveDc: 17, prepared: { "rank 1": ["Heal (used)", "Heal", "(empty)"] }, spells: [{ id: "heal", name: "Heal", rank: 1 }] },
+      { id: "divine", name: "Divine", attack: "+7", saveDc: 17, prepared: { "rank 1": ["Heal (used)", "Heal", "(empty)"] }, spells: [{ id: "heal", name: "Heal", rank: 1 }] },
       { name: "Occult", slots: { "rank 1": "2/3" } },
+      { id: "arcane", name: "Arcane", slots: { "rank 1": "2/3" }, spells: [] },
     ],
+    spellsWithoutEntry: [{ id: "fear", name: "Fear", rank: 1 }],
     gear: [{ id: "dagger", name: "Dagger", carried: "held" }],
   });
   expect(found).not.toHaveProperty("dying");
