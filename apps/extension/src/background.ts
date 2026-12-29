@@ -180,7 +180,7 @@ browser.runtime.onMessage.addListener((message: FromPopup, sender: browser.runti
   // Scripts in game tabs can send messages here too; only the popup may speak for the user.
   if (sender.url !== browser.runtime.getURL("popup.html")) return;
   if (message.type === "reconnect") reconnect();
-  if (message.type === "install_update") send(message);
+  if (message.type === "list_versions" || message.type === "install_update") send(message as FromBrowser);
   return Promise.resolve<Report>({ ...status, server });
 });
 

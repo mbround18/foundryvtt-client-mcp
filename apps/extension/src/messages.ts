@@ -19,5 +19,5 @@ export function listen<E extends ToPage | FromPage>(kind: E["kind"], handle: (me
 
 export type Status = { state: "off" | "no-tab" | "connecting" | "connected" | "refused"; detail?: string };
 /** What the popup asks the background script. Every one is answered with a `Report`. */
-export type FromPopup = { type: "status" | "reconnect" } | { type: "install_update"; version: string };
+export type FromPopup = { type: "status" | "reconnect" | "list_versions" } | { type: "install_update"; version: string };
 export type Report = Status & { server?: ServerInfo };

@@ -9,6 +9,7 @@ const access = element<HTMLFormElement>("access");
 const site = element<HTMLInputElement>("site");
 const port = element<HTMLInputElement>("port");
 
+const version = element<HTMLSelectElement>("version");
 const install = element<HTMLButtonElement>("install");
 const RELEASES = "https://github.com/mbround18/foundryvtt-client-mcp/releases";
 
@@ -22,35 +23,88 @@ const LABELS: Record<Status["state"], string> = {
 
 const ask = (message: FromPopup): Promise<Report> => browser.runtime.sendMessage(message);
 
-function showUpdate({ server }: Report) {
+/** Only on a change, so screen readers are not told every second. */
+function setText(id: string, text: string) {
+  if (element(id).textContent !== text) element(id).textContent = text;
+}
+
+const isRelease = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
+const isNewer = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true }) > 0;
+const day = (date: string) => new Date(`${date}T12:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Fill the version menu, leaving it alone while nothing changed, as the user may have it open. */
+let listed = "";
+function fillVersions({ server }: Report) {
   const update = server?.update;
-  element("update").hidden = !update;
-  if (!server || !update) return;
-  const version = update.state === "blocked" ? undefined : update.version;
-  const title = {
-    available: `Server update: ${server.version} → ${version}`,
-    installing: `Installing server ${version}…`,
-    installed: `Server ${version} is installed`,
-    blocked: "Server update refused",
-  }[update.state];
-  // Only on a change, so screen readers are not told every second.
-  if (element("update-title").textContent !== title) element("update-title").textContent = title;
-  element("update-problem").textContent = update.problem ?? "";
-  element("update-next").hidden = update.state !== "installed";
-  element("update-about").hidden = !version;
-  if (update.state !== "blocked") {
-    element("update-date").textContent = new Date(`${update.date}T12:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
-  }
-  element<HTMLAnchorElement>("update-notes").href = `${RELEASES}/tag/v${version}`;
-  install.hidden = update.state !== "available";
-  install.textContent = update.problem ? "Try again" : "Update server";
-  install.value = version ?? "";
+  const offer = update?.state === "available" ? update : undefined;
+  const choices = [...(server?.versions?.list ?? [])];
+  // Known before the list arrives, and all that servers up to 0.1.2 can do.
+  if (offer && !choices.some((c) => c.version === offer.version)) choices.unshift({ version: offer.version, date: offer.date });
+  const installed = update?.state === "installed" ? update.version : undefined;
+  const now = JSON.stringify([choices, server?.version, offer?.version, installed]);
+  if (now === listed) return;
+  listed = now;
+  const kept = version.dataset.chosen;
+  version.replaceChildren(
+    ...choices.map(({ version: v, date }) => {
+      const option = document.createElement("option");
+      option.value = v;
+      option.textContent = `${v} · ${day(date)}${v === server?.version ? " (running)" : ""}`;
+      return option;
+    }),
+  );
+  const wanted = [kept, offer?.version, installed, server?.version].find((v) => choices.some((c) => c.version === v));
+  if (wanted) version.value = wanted;
+}
+
+function showServer(report: Report) {
+  const { server } = report;
+  fillVersions(report);
+  const update = server?.update;
+  const running = server?.version;
+  const chosen = version.value;
+  const verified = update?.state === "available" && update.version === chosen;
+
+  let title = running ? `Server ${running}` : "Server: not connected";
+  if (update?.state === "available") title = `Server update: ${running} → ${update.version}`;
+  if (update?.state === "installing") title = `Installing server ${update.version}…`;
+  if (update?.state === "installed") title = `Server ${update.version} is installed`;
+  if (update?.state === "blocked") title = `Server ${running}: update refused`;
+  setText("update-title", title);
+  setText("update-problem", server?.versions?.problem ?? update?.problem ?? "");
+  element("update-next").hidden = update?.state !== "installed";
+  element("update-about").hidden = !chosen;
+  setText("update-trust", verified ? "✓ Signed by the developer" : "Signature is checked first");
+  element<HTMLAnchorElement>("update-notes").href = `${RELEASES}/tag/v${chosen}`;
+
+  let hint = "";
+  if (server && !server.versions) hint = "This server can only be updated, not switched to another version.";
+  else if (running && chosen && !isRelease(running)) hint = "This server was built from source. Installing a release replaces that build.";
+  else if (running && chosen && isNewer(running, chosen)) hint = "Older than the one running, so newer tools and fixes will be missing.";
+  setText("update-hint", hint);
+
+  const busy = update?.state === "installing";
+  version.disabled = busy || !chosen;
+  install.disabled = busy || !chosen;
+  let action = "Update server";
+  if (verified && update.problem) action = "Try again";
+  else if (chosen && chosen === (update?.state === "installed" ? update.version : running)) action = `Reinstall ${chosen}`;
+  else if (chosen && running && !(isRelease(running) && isNewer(chosen, running))) action = `Switch to ${chosen}`;
+  setText("install", action);
+}
+
+/** Ask each server once for its versions, also when another one connects while the popup is open. */
+let asked: string | undefined;
+function askVersions({ server }: Report) {
+  if (server && server.version !== asked) void ask({ type: "list_versions" });
+  asked = server?.version;
 }
 
 async function refresh() {
   const report = await ask({ type: "status" });
   const { state, detail } = report;
-  showUpdate(report);
+  askVersions(report);
+  showServer(report);
   element("status").textContent = detail ? `${LABELS[state]} ${detail}.` : LABELS[state];
   element("status").dataset.state = state;
 }
@@ -66,8 +120,12 @@ access.addEventListener("submit", (event) => {
   // Must be asked for directly in the click. Firefox may close this popup; the background script takes it from there.
   void browser.permissions.request({ origins: [siteOf(site.value)] });
 });
+version.addEventListener("change", () => {
+  version.dataset.chosen = version.value;
+  void refresh();
+});
 install.addEventListener("click", async () => {
-  await ask({ type: "install_update", version: install.value });
+  await ask({ type: "install_update", version: version.value });
   await refresh();
 });
 enabled.addEventListener("change", () => browser.storage.local.set({ enabled: enabled.checked }));

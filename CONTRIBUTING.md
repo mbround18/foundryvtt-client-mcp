@@ -103,5 +103,7 @@ with the release's number, so keep that working, and keep the file's name in the
   from browsers by having no Origin header.
 - **The user installs server updates.** The button is in the popup, and the background script takes that message from the popup
   only, so neither Claude's tools nor a game page can press it.
+- **Any signed version can be installed, older ones too.** GitHub's list of releases only fills the popup's menu. What is installed must be
+  signed as the version the user chose. Nothing goes back to an older version unless the user picks it.
 - **Origin check, no pairing token.** The Origin check stops websites. Other local programs and extensions could connect;
   that risk is accepted to keep setup simple.

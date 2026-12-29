@@ -44,7 +44,12 @@ let features: Feature[] = [];
 const UNREPORTED: Feature[] = ["savage-worlds", "game-master", "create-scenes", "place-tokens", "browse-files"];
 let extensionVersion: string | undefined;
 
-const bridge = new Bridge({ port, onFeatures: offer, onInstallUpdate: (version) => void updater.install(version) });
+const bridge = new Bridge({
+  port,
+  onFeatures: offer,
+  onListVersions: () => void updater.list(),
+  onInstallUpdate: (version) => void updater.install(version),
+});
 // stdout carries MCP, so diagnostics go to stderr. A failed start is retried on the next call.
 bridge.start().catch((error: Error) => console.error(error.message));
 
@@ -54,9 +59,9 @@ const updater = new Updater({
   file: import.meta.filename,
   source: TEST_SOURCE ?? undefined,
   automatic: mode === "on",
-  onChange: (update) => bridge.describe({ type: "server", version: VERSION, update }),
+  onChange: (update, versions) => bridge.describe({ type: "server", version: VERSION, update, versions }),
 });
-bridge.describe({ type: "server", version: VERSION });
+bridge.describe({ type: "server", version: VERSION, versions: updater.versions });
 const checkForUpdate = (now?: boolean) => (mode === "off" ? Promise.resolve() : updater.check(now));
 void checkForUpdate();
 
