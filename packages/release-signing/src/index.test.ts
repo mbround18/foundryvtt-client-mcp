@@ -60,3 +60,10 @@ test("the built-in keys are two different Ed25519 keys", () => {
   expect(new Set(KEYS.map((key) => key.split(" ")[1])).size).toBe(2);
   for (const key of KEYS) expect(key).toMatch(/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI\S{43} /);
 });
+
+test("paws.toml and the published list have the same keys as the server", () => {
+  const listed = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8").match(/ssh-ed25519 [A-Za-z0-9+/=]+/g);
+  const keys = KEYS.map((key) => key.split(" ").slice(0, 2).join(" "));
+  expect(listed("paws.toml")).toEqual(keys);
+  expect(listed("docs/release-signers")).toEqual(keys);
+});

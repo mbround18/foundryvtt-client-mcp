@@ -1,0 +1,12 @@
+# How `paws release sign` rebuilds a release on the developer's computer, to check it before signing. See CONTRIBUTING.md.
+[release.signing]
+build = "pnpm install --frozen-lockfile --prefer-offline && node scripts/package.mjs"
+output = "dist/release"
+required = ["foundryvtt-client-mcp.mjs"]
+# Mozilla signs the extension, so it can't be rebuilt, and updates.json holds its hash.
+unsigned = ["claude-for-foundry.xpi", "updates.json"]
+# The same keys as in packages/release-signing/src/index.ts, which checks updates on users' computers.
+keys = [
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNJrN7YRDFthJm9qc/1C6vXBsrTn/ihhn9DCrkf7/lQ mbround18 release",
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJXH9fJ4n5vaWeri19zecG0MvdVJmdcLOF98qkoXoJg/ mbround18 release spare",
+]

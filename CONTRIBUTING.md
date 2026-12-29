@@ -7,7 +7,7 @@
 | `packages/contract` | The tools (names, descriptions, zod inputs) and the wire messages. Everything else depends on this. |
 | `packages/bridge` | Loopback WebSocket: request matching, timeouts. Knows nothing of MCP or Foundry. |
 | `packages/foundry` | One handler per tool, run against Foundry's globals, which are passed in so tests can fake them. |
-| `packages/release-signing` | Signs releases and checks their signatures. Knows nothing of Foundry; meant to move to the shared repository and PAWS. |
+| `packages/release-signing` | Checks the signatures of releases. Knows nothing of Foundry; meant to move to the shared repository and PAWS. |
 | `apps/server` | Thin: exposes the contract over MCP stdio and calls the bridge. |
 | `apps/extension` | Thin: `background` (socket) → `content` (relay) → `page` (Foundry's own JS world). |
 
@@ -56,20 +56,29 @@ To try one of your own maps, set `FOUNDRY_E2E_MAP` to its path; the result is pi
 ## Releasing
 
 Run the **Release** workflow and choose which part of the version to raise. It runs CI, has Mozilla sign the extension
-(unlisted, so it does not appear in their store) and publishes a GitHub Release. Tick **dry run** to only build the files.
+(unlisted, so it does not appear in their store) and drafts a GitHub Release. Tick **dry run** to only build the files.
 
 It needs two repository secrets, `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, from
 [addons.mozilla.org](https://addons.mozilla.org/developers/addon/api/key/). Versions come from the release tags; the ones in
-`package.json` only label local builds. If publishing fails after signing, re-run only the failed job, because Mozilla
+`package.json` only label local builds. If drafting the release fails after signing, re-run only the failed job, because Mozilla
 refuses to sign the same version twice.
 
 To try the packaging locally: `VERSION=v0.0.1 scripts/package-in-container.sh`.
 
-**Then sign it**, on your own computer: `pnpm sign-release v1.2.3` (add `--dry-run` to only look). Until you do, no server offers
-the release to its user. It checks that the tagged commit is signed, rebuilds it, and signs only the files that come out the
-same as on GitHub, using `~/.ssh/mbround18-release` or `RELEASE_KEY`. **Never put that key in GitHub or CI:** it is what protects users if the
+**Then sign and publish it**, on your own computer with PAWS v0.0.1-prerelease.66 or newer. The workflow stops at a draft, which nobody is offered:
+
+```bash
+export GITHUB_TOKEN=$(gh auth token)
+paws release sign --tag v1.2.3 --dry-run   # only rebuild and compare
+paws release sign --tag v1.2.3 --key ~/.ssh/mbround18-release --publish
+paws release verify --tag v1.2.3
+```
+
+It checks that the tagged commit is signed, rebuilds it as `paws.toml` says, and signs only the files that come out the same as on
+GitHub. The extension and `updates.json` cannot be rebuilt, so `verify` names them without checking them. A published release can no
+longer be signed; release a new version instead. **Never put that key in GitHub or CI:** it is what protects users if the
 GitHub account is taken over. The trusted public keys are in `packages/release-signing/src/index.ts` and
-`docs/release-signers`. To replace one, first ship a release that lists the new key, signed with an old one.
+`docs/release-signers`, and `paws.toml` has them for `sign` and `verify`. To replace one, first ship a release that lists the new key, signed with an old one.
 
 Firefox updates extensions by itself, while users choose when to update the server, so the two will often differ. Bump
 `PROTOCOL_VERSION` only when an older server really cannot work. An update only installs if the new file answers `--version`

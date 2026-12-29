@@ -11,13 +11,7 @@
     "test": "vitest run",
     "test:e2e": "pnpm build && node --test apps/extension/e2e/extension.e2e.mjs",
     "test:foundry": "pnpm --filter @foundryvtt-client-mcp/extension test:foundry",
-    "sign-release": "node packages/release-signing/bin/sign-release.mjs",
     "lint": "pnpm typecheck && pnpm --filter @foundryvtt-client-mcp/extension lint"
-  },
-  "releaseSigning": {
-    "build": "pnpm install --frozen-lockfile --prefer-offline && node scripts/package.mjs",
-    "output": "dist/release",
-    "required": ["foundryvtt-client-mcp.mjs"]
   },
   "devDependencies": {
     "@types/firefox-webext-browser": "^143.0.1",
