@@ -22,7 +22,7 @@ const MAX_CHARS = 80_000;
 const UPDATE_WAIT_MS = 5_000;
 
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
-Call foundry_status first to learn the game system and the user's character.
+Call foundry_status first to learn the game system and the user's character, then get_character for anything about a sheet.
 Build characters from compendium entries (search_compendiums, then add_from_compendium) and check describe_type before writing system data by hand.
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
 In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.

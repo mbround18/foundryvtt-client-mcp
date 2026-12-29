@@ -79,6 +79,12 @@ export const tools = {
     }),
     annotations: read,
   },
+  get_character: {
+    description:
+      "Read a character's or creature's sheet at a glance, with the numbers that count in play: health, statuses, defences, skills, attacks, spells and slots, gear. Use this before get_document, which has the raw data for edits. In Savage Worlds, D&D 5e and Pathfinder 2e; other systems get a list of what is on the sheet.",
+    input: z.object({ actorUuid: uuid.optional().describe("Leave out for the user's own character; for a token, its actorUuid from list_tokens") }),
+    annotations: read,
+  },
   get_document: {
     description:
       "Read a document's data. Embedded collections (an actor's items, a journal's pages) come back as a uuid/name/type list unless named in `expand`. Use `paths` to read only part of a large document. `data` is what is saved; `calculated` lists what the game works out differently under `system`, such as toughness, and is what counts in play.",

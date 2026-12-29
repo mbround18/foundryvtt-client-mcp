@@ -12,6 +12,7 @@ import { moduleHandlers } from "./modules.ts";
 import { describeFields } from "./schema.ts";
 import { distanceBetween, squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
+import { sheetHandlers } from "./sheet.ts";
 import { soundHandlers } from "./sounds.ts";
 import { swadeHandlers } from "./swade.ts";
 import { tableHandlers } from "./table.ts";
@@ -53,6 +54,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     ...fileHandlers(env),
     ...soundHandlers(env, undo),
     ...tableHandlers(env),
+    ...sheetHandlers(env),
 
     foundry_status() {
       const { user } = game;
