@@ -36,7 +36,7 @@ from the gear menu.
 once an hour in use. The extension's icon then says **new**: open the popup and press **Update server**. The new version runs
 from your next Claude session, or once you reconnect it with `/mcp`. Claude can tell you about an update but cannot install one.
 
-**Another version:** the popup always shows which server is running. Choose any version from the menu, for example to go back
+**Another version:** the popup always shows which server is running. The newest is chosen for you. Choose any other from the menu, for example to go back
 to an older one if a new one gives you trouble, and press the button. An older version keeps being offered the newest one.
 The menu has the signed releases, so 0.1.2 and later. It needs a server newer than 0.1.2.
 
