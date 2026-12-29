@@ -252,3 +252,11 @@ test("nothing runs before the game is ready", async () => {
   env.game.ready = false;
   await expect(call("foundry_status")).rejects.toThrow("still loading");
 });
+
+test("settings are reached only through the settings tools, which know what to hide", async () => {
+  const setting = doc("Setting", "k", LEVELS.OWNER!, { key: "x.apiKey", value: "hunter2" });
+  docs.push(setting);
+  await expect(call("get_document", { uuid: setting.uuid })).rejects.toThrow("search_settings");
+  await expect(call("update_document", { uuid: setting.uuid, changes: { value: "b" } })).rejects.toThrow("search_settings");
+  await expect(call("delete_document", { uuid: setting.uuid })).rejects.toThrow("search_settings");
+});
