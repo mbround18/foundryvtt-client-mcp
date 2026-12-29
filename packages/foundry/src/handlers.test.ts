@@ -106,6 +106,17 @@ test("secret blocks are stripped unless the user owns the document", async () =>
   expect(await call("get_document", { uuid: "Actor.hero" })).toMatchObject({ data: { system: { bio: SECRET } } });
 });
 
+test("a long text or list can be read on from where it stopped, still without secrets", async () => {
+  const npc = docs.find((d) => d.id === "npc");
+  npc.source.system = { bio: `0123456789${SECRET}`, tags: ["a", "b", "c"] };
+  const from = async (path: string, offset: number) =>
+    ((await call("get_document", { uuid: "Actor.npc", paths: [path], offset })) as any).data[path];
+  const whole = await from("system.bio", 0);
+  expect(await from("system.bio", 4)).toBe(whole.slice(4));
+  expect(await from("system.tags", 2)).toEqual(["c"]);
+  await expect(call("get_document", { uuid: "Actor.npc", offset: 4 })).rejects.toThrow("exactly one path");
+});
+
 test("values the game works out are listed beside the saved ones, without leaking", async () => {
   const [hero, npc] = ["hero", "npc"].map((id) => docs.find((d) => d.id === id));
   hero.system = { agility: 6, bio: SECRET, toughness: { value: 7 }, tags: new Set(["a"]), parent: hero, _x: 1 };

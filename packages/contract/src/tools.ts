@@ -94,6 +94,7 @@ export const tools = {
       uuid,
       paths: z.array(z.string()).optional().describe('Dot paths to return, e.g. ["system.attributes", "name"]'),
       expand: z.array(z.string()).default([]).describe('Embedded collections to return in full, e.g. ["items"] or ["pages"]'),
+      offset: offset.describe("With one path to a long text or list: where to start, to go on from where an answer was cut short"),
     }),
     annotations: read,
   },

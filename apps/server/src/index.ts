@@ -3,6 +3,7 @@ import { Bridge } from "@foundryvtt-client-mcp/bridge";
 import { DEFAULT_PORT, tools, type Feature, type ToolName, type ToolSpec } from "@foundryvtt-client-mcp/contract";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { describeCuts, fit } from "./fit.ts";
 import { readMap } from "./map-file.ts";
 import { uploadAll } from "./media-file.ts";
 import { Updater, type Source } from "./update.ts";
@@ -18,7 +19,6 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 
-const MAX_CHARS = 80_000;
 const UPDATE_WAIT_MS = 5_000;
 
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
@@ -95,15 +95,11 @@ async function call(name: ToolName, args: any) {
 
 async function run(name: ToolName, args: any) {
   try {
-    const text = JSON.stringify(await call(name, args)) ?? "null";
-    if (text.length > MAX_CHARS) {
-      throw new Error(
-        `The call succeeded, but its result is too large to return (${text.length} characters). Narrow a read with paths, limit or fewer expanded collections; do not repeat a change.`,
-      );
-    }
+    const { text, cuts } = fit(await call(name, args));
     // Only with the call every session starts with, so it is said once.
-    const more = name === "foundry_status" && (await notice());
-    return { content: [text, ...(more ? [more] : [])].map((text) => ({ type: "text" as const, text })) };
+    const news = name === "foundry_status" && (await notice());
+    const more = [cuts.length && describeCuts(name, cuts), news].filter((t) => !!t) as string[];
+    return { content: [text, ...more].map((text) => ({ type: "text" as const, text })) };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };
   }

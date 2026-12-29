@@ -104,7 +104,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       return { ...page(hits, offset, limit), ...(hits.length ? {} : suggest(visible, query, show)) };
     },
 
-    async get_document({ uuid, paths, expand }) {
+    async get_document({ uuid, paths, expand, offset = 0 }) {
+      if (offset && paths?.length !== 1) throw new Error("offset goes with exactly one path.");
       const doc = await readable(env, uuid);
       const source = doc.toObject();
       for (const name of Object.keys(doc.collections ?? {})) {
@@ -115,10 +116,14 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       const clean = doc.isOwner ? <T>(value: T) => value : stripSecrets;
       const inSystem = (paths ?? ["system"]).filter((p) => p === "system" || p.startsWith("system."));
       const worked = Object.assign({}, ...inSystem.map((p) => calculated(doc, shown, p, clean)));
+      const part = (path: string) => {
+        const value = getPath(shown, path) ?? null;
+        return offset && (typeof value === "string" || Array.isArray(value)) ? value.slice(offset) : value;
+      };
       return {
         uuid: doc.uuid,
         owned: doc.isOwner,
-        data: paths ? Object.fromEntries(paths.map((p) => [p, getPath(shown, p) ?? null])) : shown,
+        data: paths ? Object.fromEntries(paths.map((p) => [p, part(p)])) : shown,
         calculated: Object.keys(worked).length ? worked : undefined,
       };
     },
