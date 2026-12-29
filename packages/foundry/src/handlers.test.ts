@@ -89,6 +89,8 @@ beforeEach(() => {
 test("search leaves out documents the user cannot see", async () => {
   const { results } = await call("search_documents", { documentName: "Actor" }) as any;
   expect(results.map((r: any) => r.name)).toEqual(["hero", "npc"]);
+  expect(await call("search_documents", { documentName: "Actor", query: "heros" })).toMatchObject({ total: 0, didYouMean: [{ name: "hero" }] });
+  expect(await call("search_documents", { documentName: "Actor", query: "vilain" })).toEqual({ total: 0, results: [] });
 });
 
 test("hidden documents, scenes and hidden packs read as missing", async () => {

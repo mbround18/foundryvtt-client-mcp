@@ -69,6 +69,10 @@ const dnd5e: Game = {
       done: (page) => page.evaluate('game.messages.some((m) => m.speaker.alias === "Mira" && m.rolls.some((r) => r.dice[0]?.faces === 20))'),
     },
     {
+      ask: "Add the firebolt and mage armour spells to my sheet.",
+      done: (page, { hero }) => onSheet(page, hero, '["Fire Bolt", "Mage Armor"].every((name) => actor.items.getName(name))'),
+    },
+    {
       ask: "Put on my chain mail and give me a rope.",
       done: (page, { hero }) => onSheet(page, hero, 'actor.items.getName("Chain Mail").system.equipped && actor.items.some((i) => /rope/i.test(i.name))'),
     },

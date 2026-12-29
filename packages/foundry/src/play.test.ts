@@ -263,6 +263,17 @@ test("compendium search reads text and fields without exposing secrets", async (
   expect(await names({ where: { "system.requirements": { type: "rank", value: 0 } } })).toEqual(["Brawny", "Odd"]);
   const secret = await call("search_compendiums", { query: "odd", fields: ["system.description"] });
   expect(JSON.stringify(secret)).not.toContain("secretly");
+  expect((await call("search_compendiums", { query: "strong large", inText: true })).results[0].text).toBe("Very Large and strong");
+  expect(await call("search_compendiums", { query: "Brawney" })).toEqual({
+    total: 0, results: [], didYouMean: [{ uuid: "Brawny", name: "Brawny", type: "edge", pack: "Edges" }],
+  });
+  expect(await call("search_compendiums", { limit: 2 })).toMatchObject({ total: 3, nextOffset: 2, results: [{ name: "Brawny" }, { name: "Large Ears" }] });
+  expect(await call("search_compendiums", { limit: 2, offset: 2 })).toEqual({ total: 3, results: [expect.objectContaining({ name: "Odd" })] });
+  // Foundry fails on a path below one that it already looks up.
+  env.game.packs[0].indexFields = new Set(["name", "system.source"]);
+  await call("search_compendiums", { fields: ["system.source.rules", "system.price", "system.price.value", "system.sourceful"] });
+  expect(getIndex).toHaveBeenLastCalledWith({ fields: ["system.price", "system.sourceful"] });
+  expect(await names({ query: "strong large", inText: true })).toEqual(["Brawny"]);
   expect(await call("search_compendiums", { query: "hide", inText: true, documentName: "JournalEntry" })).toMatchObject({
     total: 3,
     results: [{ name: "Hide" }, { name: "Ambush", text: "Stay low. Hide, prone" }, { name: "Cover", journal: "Combat", text: "Hide behind it" }],

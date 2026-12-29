@@ -10,6 +10,7 @@ import { hotbarHandlers } from "./hotbar.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { moduleHandlers } from "./modules.ts";
 import { describeFields } from "./schema.ts";
+import { near, rank } from "./search.ts";
 import { distanceBetween, squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
 import { sheetHandlers } from "./sheet.ts";
@@ -20,14 +21,27 @@ import { recorder, type History } from "./undo.ts";
 import { userHandlers } from "./users.ts";
 
 const ref = (doc: any) => ({ uuid: doc.uuid, name: doc.name, type: doc.type });
-const matches = (name: string | undefined, query: string) => (name ?? "").toLowerCase().includes(query.toLowerCase());
-const page = <T>(all: T[], limit: number) => ({ total: all.length, results: all.slice(0, limit) });
+type Hit<T> = { rank: number; hit: T };
+/** The part asked for, best first, and where the next one starts. */
+const page = <T>(all: Hit<T>[], offset: number, limit: number) => ({
+  total: all.length,
+  results: all.sort((a, b) => a.rank - b.rank).slice(offset, offset + limit).map(({ hit }) => hit),
+  nextOffset: offset + limit < all.length ? offset + limit : undefined,
+});
+/** What to say besides nothing when nothing was found. */
+const suggest = <T extends { name?: string }, S>(things: T[], query: string, show: (thing: T) => S) => {
+  const close = near(things, query);
+  return close.length ? { didYouMean: close.map(show) } : {};
+};
 
 /** Where a token really is: its own x and y lag behind while Foundry animates a move. */
 const savedPosition = (token: any): { x: number; y: number } => ({ x: token._source.x, y: token._source.y });
 
 /** SWADE sets up no token bars, so its wounds would go unseen. Ignored where an actor has no such value. */
 const ALWAYS_TRACKED = ["wounds", "fatigue"];
+
+/** Entries named for the query are nearly always what was meant, so they come before mentions in text. */
+const IN_TEXT = 9;
 
 const GM_NAMED = new Set(["Scene", "Playlist", "Folder"]);
 
@@ -72,21 +86,22 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       };
     },
 
-    search_documents({ documentName, query, type, ownedOnly, limit }) {
-      const found = game.collections
+    search_documents({ documentName, query, type, ownedOnly, offset = 0, limit }) {
+      const visible = game.collections
         .get(documentName)
         .filter(
           (d: any) =>
             // The names of scenes, playlists and folders can give things away; players see some of them only by other names.
             (GM_NAMED.has(documentName) ? d.isOwner : d.testUserPermission(game.user, "LIMITED")) &&
             (!ownedOnly || d.isOwner) &&
-            (!type || d.type === type) &&
-            matches(d.name, query),
+            (!type || d.type === type),
         );
-      return page(
-        found.map((d: any) => ({ ...ref(d), folder: d.folder?.name, owned: d.isOwner })),
-        limit,
-      );
+      const show = (d: any) => ({ ...ref(d), folder: d.folder?.name, owned: d.isOwner });
+      const hits = visible.flatMap((d: any) => {
+        const fit = rank(d.name, query);
+        return fit === undefined ? [] : [{ rank: fit, hit: show(d) }];
+      });
+      return { ...page(hits, offset, limit), ...(hits.length ? {} : suggest(visible, query, show)) };
     },
 
     async get_document({ uuid, paths, expand }) {
@@ -192,26 +207,34 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       }));
     },
 
-    async search_compendiums({ query, documentName, type, pack, inText, where, fields, limit }) {
+    async search_compendiums({ query, documentName, type, pack, inText, where, fields, offset = 0, limit }) {
       const packs = visiblePacks(documentName).filter((p: any) => !pack || p.collection === pack);
       if (pack && !packs.length) throw new Error(`No visible ${documentName} pack "${pack}".`);
       const journals = documentName === "JournalEntry";
       if (journals && (where || fields.length)) throw new Error("where and fields do not apply to journals; use inText.");
       const extra = [...new Set([...fields, ...Object.keys(where ?? {}), ...(inText && !journals ? ["system.description"] : [])])];
 
+      // Mentions of the very words asked for come before ones with the words apart.
+      const textRank = (text: string) => IN_TEXT + (text.toLowerCase().includes(query.toLowerCase()) ? 0 : 1);
+      const others: { name: string; hit: object }[] = [];
       const found = await Promise.all(
         packs.map(async (p: any) => {
-          const entries = [...(await p.getIndex(extra.length ? { fields: extra } : undefined))].filter((e) => !type || e.type === type);
-          const hits: any[] = [];
+          // Foundry fails on a path below one that it already looks up, such as D&D's system.source.
+          const asked = extra.filter((path) => ![...(p.indexFields ?? []), ...extra].some((above) => path.startsWith(`${above}.`)));
+          const index = await p.getIndex(asked.length ? { fields: asked } : undefined);
+          const entries = [...index].filter((e) => !type || e.type === type);
+          const hits: Hit<object>[] = [];
           for (const entry of entries) {
             // Packs can hold secret blocks too, and a filter must not be a way to probe them.
             const e = extra.length ? { ...entry, system: stripSecrets(entry.system) } : entry;
             if (where && !Object.entries(where).every(([path, wanted]) => matchesPartly(getPath(e, path), wanted))) continue;
-            const named = matches(e.name, query);
-            const text = !named && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
-            if (!named && !text) continue;
+            const named = rank(e.name, query);
+            const text = named === undefined && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
             const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
-            hits.push({ named, hit: { ...ref(e), pack: p.title, text, fields: shown } });
+            const hit = { ...ref(e), pack: p.title, text, fields: shown };
+            const fit = named ?? (text ? textRank(text) : undefined);
+            if (fit === undefined) others.push({ name: e.name, hit });
+            else hits.push({ rank: fit, hit });
           }
           if (inText && journals && query) {
             // The index has no page text, so this loads the journals themselves.
@@ -220,17 +243,19 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
                 if (!canRead(env, child)) continue;
                 const content = child.text?.content;
                 const text = excerpt(child.isOwner ? content : stripSecrets(content), query);
-                const named = matches(child.name, query);
-                if (named || text) hits.push({ named, hit: { ...ref(child), journal: journal.name, pack: p.title, text } });
+                const named = rank(child.name, query);
+                const hit = { ...ref(child), journal: journal.name, pack: p.title, text };
+                const fit = named ?? (text ? textRank(text) : undefined);
+                if (fit === undefined) others.push({ name: child.name, hit });
+                else hits.push({ rank: fit, hit });
               }
             }
           }
           return hits;
         }),
       );
-      // Entries named for the query are nearly always what was meant, so they come before mentions in text.
       const hits = found.flat();
-      return page([...hits.filter((h) => h.named), ...hits.filter((h) => !h.named)].map((h) => h.hit), limit);
+      return { ...page(hits, offset, limit), ...(hits.length ? {} : suggest(others, query, (o) => o.hit)) };
     },
 
     async add_from_compendium({ actorUuid, sourceUuids }) {

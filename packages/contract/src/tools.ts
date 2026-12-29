@@ -3,6 +3,7 @@ import type { MapFile } from "./map-file.ts";
 import type { MediaFile } from "./media-file.ts";
 
 const uuid = z.string().describe('Foundry UUID, e.g. "Actor.abc123" or "Actor.abc123.Item.def456"');
+const offset = z.number().int().min(0).default(0).describe("For the next page, the nextOffset of the last one");
 const visibility = z.enum(["public", "gm", "blind", "self"]).default("public");
 const rollOptions = {
   modifiers: z
@@ -72,9 +73,10 @@ export const tools = {
       "Find actors, items, journals, roll tables, macros, scenes, playlists or folders in the world that the user can see. Returns UUIDs for the other tools.",
     input: z.object({
       documentName: z.enum(["Actor", "Item", "JournalEntry", "RollTable", "Macro", "Scene", "Playlist", "Folder"]),
-      query: z.string().default("").describe("Case-insensitive part of the name; empty lists everything"),
+      query: z.string().default("").describe("Words from the name, in any order; empty lists everything"),
       type: z.string().optional().describe('Subtype, e.g. "character" or "edge"'),
       ownedOnly: z.boolean().default(false),
+      offset,
       limit: z.number().int().min(1).max(200).default(50),
     }),
     annotations: read,
@@ -143,7 +145,7 @@ export const tools = {
   },
   search_compendiums: {
     description:
-      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches names; set inText to match descriptions and rules text too. Read a hit with get_document.",
+      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches the words of a name in any order, best match first; set inText to match descriptions and rules text too. When nothing matches, `didYouMean` lists similar names. Read a hit with get_document.",
     input: z.object({
       query: z.string().default(""),
       documentName: z.string().default("Item"),
@@ -156,6 +158,7 @@ export const tools = {
           'Field filters by dot path; a list matches if any entry does. SWADE Novice edges: {"system.requirements": {"type": "rank", "value": 0}} (1 Seasoned, 2 Veteran, 3 Heroic, 4 Legendary)',
         ),
       fields: z.array(z.string()).default([]).describe('Fields to return with each hit, e.g. ["system.requirements"], to compare many at once'),
+      offset,
       limit: z.number().int().min(1).max(200).default(50),
     }),
     annotations: read,
