@@ -226,3 +226,31 @@ test("pop-up windows can be read and answered", async ({ page, run }) => {
   await run("answer_dialog", { button: check.buttons.at(-1) });
   expect(await page.evaluate("game.messages.size")).toBe(messages + 1);
 });
+
+test("consumables are used up, heal, and leave their effects", async ({ page, run }) => {
+  const { uuid } = await run("create_document", { documentName: "Actor", data: { name: "Drinker", type: "character" } });
+  await run("create_document", { documentName: "Item", parentUuid: uuid, data: { name: "Tough", type: "class", system: { hp: 40 } } });
+  await run("update_document", { uuid, changes: { "system.attributes.hp.value": 1 } });
+  for (const name of ["Healing Potion (Minor)", "Cheetah's Elixir (Lesser)"]) {
+    await run("add_from_compendium", { actorUuid: uuid, sourceUuids: [await find(run, "Item", name)] });
+  }
+  const has = (name: string) => page.evaluate(`fromUuidSync("${uuid}").items.some((i) => i.name === "${name}")`);
+
+  const drunk = await run("use_item", { actorUuid: uuid, item: "healing potion (minor)" });
+  expect(drunk).toMatchObject({ left: { quantity: 0 }, rolled: { total: expect.any(Number), messageUuid: expect.any(String) } });
+  expect(await has("Healing Potion (Minor)")).toBe(false);
+  await run("apply_rolled_damage", { targetUuid: uuid, messageUuid: drunk.rolled.messageUuid });
+  expect(await hitPoints(run, uuid)).toBe(1 + drunk.rolled.total);
+  // Nobody put them on a map, and the healing was still announced.
+  expect(await page.evaluate("game.messages.contents.at(-1).content")).toContain("Drinker");
+  await run("undo_last_change");
+  await run("undo_last_change");
+  expect(await hitPoints(run, uuid)).toBe(1);
+  expect(await has("Healing Potion (Minor)")).toBe(true);
+
+  // Used up too, so its effect is found through the compendium.
+  const elixir = await run("use_item", { actorUuid: uuid, item: "Cheetah's Elixir (Lesser)" });
+  expect(elixir).toMatchObject({ effects: [expect.stringContaining("Cheetah")], messageUuid: expect.any(String) });
+  await run("apply_spell_effect", { targetUuid: uuid, messageUuid: elixir.messageUuid });
+  expect(await page.evaluate(`fromUuidSync("${uuid}").itemTypes.effect.map((e) => e.name).join()`)).toContain("Cheetah");
+});

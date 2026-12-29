@@ -168,3 +168,29 @@ test("the roll window can be filled in and answered", async ({ page, run }) => {
   expect(answer.stillOpen).toBeUndefined();
   expect(await page.evaluate("game.messages.contents.at(-1).rolls[0].formula")).toMatch(/2d20.*7/);
 });
+
+test("the last potion leaves the sheet and still heals, and undo brings it back", async ({ page, run }) => {
+  const { uuid } = await run("create_document", {
+    documentName: "Actor", data: { name: "Drinker", type: "character", system: { attributes: { hp: { value: 1, max: 30 } } } },
+  });
+  await add(run, uuid, "Potion of Healing", "Longsword");
+  const potions = () => page.evaluate(`fromUuidSync("${uuid}").items.filter((i) => i.name === "Potion of Healing").reduce((n, i) => n + i.system.quantity, 0)`);
+  const item = await page.evaluate(`fromUuidSync("${uuid}").items.getName("Potion of Healing").uuid`);
+  await run("update_document", { uuid: item, changes: { "system.quantity": 2 } });
+
+  const first = await run("use_item", { actorUuid: uuid, item: "Potion of Healing" });
+  expect(first).toMatchObject({ used: "Potion of Healing", left: { quantity: 1 }, rolled: { parts: [{ type: "healing" }] } });
+  expect(await hitPoints(run, uuid)).toBe(1);
+  const last = await run("use_item", { actorUuid: uuid, item: "potion of healing" });
+  expect(last).toMatchObject({ left: { quantity: 0 }, rolled: { total: expect.any(Number), messageUuid: expect.any(String) } });
+  expect(await potions()).toBe(0);
+  await run("apply_rolled_damage", { targetUuid: uuid, messageUuid: last.rolled.messageUuid });
+  expect(await hitPoints(run, uuid)).toBe(1 + last.rolled.total);
+  await expect(run("use_item", { actorUuid: uuid, item: "Potion of Healing" })).rejects.toThrow(/no such/);
+  await expect(run("use_item", { actorUuid: uuid, item: "Longsword" })).rejects.toThrow(/roll_attack/);
+
+  await run("undo_last_change");
+  await run("undo_last_change");
+  expect(await hitPoints(run, uuid)).toBe(1);
+  expect(await potions()).toBe(1);
+});

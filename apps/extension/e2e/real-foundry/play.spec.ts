@@ -185,3 +185,18 @@ test("windows of both kinds can be answered", async ({ page, run }) => {
   await run("answer_dialog", { fields: { Why: "because" }, button: "OK" });
   expect(await page.evaluate("globalThis.why")).toBe("because");
 });
+
+test("a consumable loses a charge and then one of its number, and undo gives it back", async ({ run }) => {
+  const { uuid: actorUuid } = await create(run, "Actor", { name: "Drinker", type: "character" });
+  const { uuid } = await create(run, "Item", {
+    name: "Tonic", type: "consumable", system: { quantity: 2, description: "<p>Removes a level of Fatigue.</p>", charges: { default: { value: 1, max: 1 } } },
+  }, actorUuid);
+  const quantity = async () => (await run("get_document", { uuid, paths: ["system.quantity"] })).data["system.quantity"];
+  const used = await run("use_item", { actorUuid, item: "tonic" });
+  expect(used).toMatchObject({ used: "Tonic", left: { quantity: 1 }, description: "Removes a level of Fatigue." });
+  expect(await quantity()).toBe(1);
+  await run("use_item", { actorUuid, item: "Tonic" });
+  await expect(run("use_item", { actorUuid, item: "Tonic" })).rejects.toThrow(/left|did not use up/);
+  await run("undo_last_change");
+  expect(await quantity()).toBe(1);
+});

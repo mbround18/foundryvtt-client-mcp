@@ -296,8 +296,8 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
       if (roll.kinds.size > 1 && healing === undefined) throw new Error("This roll can harm or heal. Set healing to say which. Nothing was applied.");
       const heal = healing ?? roll.kinds.has("healing");
       if (!roll.kinds.has(heal ? "healing" : "damage")) throw new Error(`That roll is not ${heal ? "healing" : "damage"}. Nothing was applied.`);
-      const token = target.documentName === "Token" ? target : (actor.token ?? actor.getActiveTokens(true, true)[0]);
-      if (!token) throw new Error(`Put ${actor.name} on the scene first. Nothing was applied.`);
+      // The system wants a token for its name and place in the turn order. Off the map, one that is never saved will do.
+      const token = target.documentName === "Token" ? target : (actor.token ?? actor.getActiveTokens(true, true)[0] ?? (await actor.getTokenDocument()));
 
       const context = message.flags.pf2e?.context;
       const rolled: string[] = [...(context?.options ?? [])];
