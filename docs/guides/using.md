@@ -7,6 +7,8 @@ Ask in your own words. These are starting points.
 - *"Show me my character and tell me what is missing."*
 - *"Which Novice edges suit a getaway driver? Compare their requirements with my stats."*
 - *"Find anything in the compendiums that mentions vehicles, and add the best two."*
+- *"Add Fire Bolt and Mage Armor to my sheet."* In D&D 5e and Pathfinder 2e each spell goes under the class or spellcasting entry it
+  fits. If more than one could take it, Claude has to choose, so say which you want.
 - *"Rewrite my biography so it explains the scar."*
 
 ## Look up rules

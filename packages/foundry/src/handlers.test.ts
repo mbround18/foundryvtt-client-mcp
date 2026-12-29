@@ -186,6 +186,35 @@ test("a D&D spell comes with the class it went to, or the ones to choose from", 
   expect(await add({ classIdentifier: "", sourceItem: "feat:magic-initiate" }, "wizard")).toEqual(plain);
 });
 
+test("a Pathfinder spell goes into the spellcasting entry it fits, or comes with the ones to choose from", async () => {
+  const hero = docs.find((d) => d.id === "hero");
+  const learn = async (spell: { traditions?: string[]; isFocusSpell?: boolean; isRitual?: boolean; at?: string }, ...entries: [id: string, tradition: string, focus?: boolean][]) => {
+    hero.itemTypes = { spellcastingEntry: entries.map(([id, tradition, isFocusPool = false]) => ({ id, name: id.toUpperCase(), tradition, isFocusPool })) };
+    const { traditions = [], at = null, ...kind } = spell;
+    docs.push(doc("Item", "spell", 2, { type: "spell", system: { location: { value: at, signature: true } } }, { traditions: new Set(traditions), ...kind }));
+    hero.createEmbeddedDocuments.mockImplementation(async (_n: string, data: any[]) => data.map((d) => doc("Item", "new", 3, d, { system: d.system, ...kind })));
+    const { added } = (await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.spell"] })) as any;
+    docs.pop();
+    const [sent] = hero.createEmbeddedDocuments.mock.lastCall[1];
+    return { at: sent.system.location, entry: added[0].entry, next: added[0].next };
+  };
+  const both: [string, string][] = [["arc", "arcane"], ["div", "divine"]];
+  expect(await learn({ traditions: ["divine", "primal"] }, ...both, ["pool", "divine", true])).toEqual({ at: { value: "div", signature: true }, entry: "DIV" });
+  expect(await learn({ isFocusSpell: true }, ...both, ["pool", "divine", true])).toMatchObject({ at: { value: "pool" }, entry: "POOL" });
+  // A place it already has on this character stays; one on another character means nothing here.
+  expect(await learn({ traditions: ["divine"], at: "arc" }, ...both)).toMatchObject({ at: { value: "arc" }, entry: "ARC" });
+  expect(await learn({ traditions: ["divine"], at: "gone" }, ...both)).toMatchObject({ at: { value: "div" } });
+
+  const unsure = await learn({ traditions: ["arcane", "divine"] }, ...both, ["pool", "divine", true]);
+  expect(unsure).toMatchObject({ at: { value: null }, entry: null, next: expect.stringMatching(/system\.location\.value.*arc \(ARC, arcane\), div \(DIV, divine\)\.$/) });
+  // Some classes and deities grant spells from outside their tradition, so that is for the player to say.
+  expect(await learn({ traditions: ["primal"] }, ...both)).toMatchObject({ entry: null, next: expect.stringContaining("arc (ARC, arcane)") });
+  expect(await learn({ isFocusSpell: true }, ...both)).toMatchObject({ entry: null, next: expect.stringMatching(/no spellcasting entry for focus spells.*create_document/) });
+  expect(await learn({ traditions: ["arcane"] })).toMatchObject({ entry: null, next: expect.stringMatching(/no spellcasting entry.*create_document/) });
+  // The sheet lists rituals by themselves.
+  expect(await learn({ isRitual: true }, ...both)).toEqual({ at: { value: null, signature: true } });
+});
+
 test("describe_type lists subtypes, then defaults", async () => {
   expect(await call("describe_type", { documentName: "Item" })).toEqual({ types: ["edge"] });
   expect(await call("describe_type", { documentName: "Item", type: "edge" })).toMatchObject({ defaults: { rank: 0 } });

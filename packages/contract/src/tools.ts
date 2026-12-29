@@ -166,7 +166,8 @@ export const tools = {
     annotations: read,
   },
   add_from_compendium: {
-    description: "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character.",
+    description:
+      "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character. A spell goes under the class or spellcasting entry it fits; if that isn't clear, the answer lists the choices, so there is no need to look beforehand.",
     input: z.object({ actorUuid: uuid, sourceUuids: z.array(uuid).min(1).max(50) }),
     annotations: add,
   },

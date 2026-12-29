@@ -194,6 +194,30 @@ test("casting takes slots and focus points, and leaves effects", async ({ page, 
   await expect(cast("Lay on Hands")).rejects.toThrow(/no focus points/);
 });
 
+test("a new spell goes into the entry it fits", async ({ run }) => {
+  const { uuid: hero } = await run("create_document", { documentName: "Actor", data: { name: "Learner", type: "character" } });
+  const learn = async (name: string) => (await run("add_from_compendium", { actorUuid: hero, sourceUuids: [await find(run, "Item", name)] })).added[0];
+  const entry = async (name: string, tradition: string, prepared: string) =>
+    (await run("create_document", {
+      documentName: "Item", parentUuid: hero,
+      data: { name, type: "spellcastingEntry", system: { tradition: { value: tradition }, prepared: { value: prepared }, ability: { value: "cha" } } },
+    })).uuid.split(".").at(-1);
+  expect(await learn("Fear")).toMatchObject({ entry: null, next: expect.stringContaining("no spellcasting entry") });
+  const arcane = await entry("Studies", "arcane", "spontaneous");
+  expect(await learn("Fireball")).toMatchObject({ entry: "Studies" });
+  expect((await run("get_character", { actorUuid: hero })).spellcasting).toEqual([expect.objectContaining({ name: "Studies", spells: [expect.objectContaining({ name: "Fireball" })] })]);
+  expect(await learn("Bless")).toMatchObject({ entry: null, next: expect.stringContaining(arcane) });
+  expect(await learn("Lay on Hands")).toMatchObject({ entry: null, next: expect.stringContaining("focus") });
+  await entry("Devotion", "divine", "focus");
+  expect(await learn("Lay on Hands")).toMatchObject({ entry: "Devotion" });
+  const divine = await entry("Faith", "divine", "prepared");
+  expect(await learn("Bless")).toMatchObject({ entry: "Faith" });
+  // Fear is on both lists.
+  const fear = await learn("Fear");
+  expect(fear).toMatchObject({ entry: null, next: expect.stringContaining(divine) });
+  expect(fear.next).toContain(arcane);
+});
+
 test("pop-up windows can be read and answered", async ({ page, run }) => {
   const assurance = await find(run, "Item", "Assurance");
   const trained = (...skills: string[]) =>

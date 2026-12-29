@@ -6,6 +6,39 @@ const DEGREES = ["critical failure", "failure", "success", "critical success"];
 const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
 const outcomeOf = (roll: any) => DEGREES[roll.degreeOfSuccess ?? -1];
 
+/** The character's spellcasting entries that hold this kind of spell. Undefined for anything that needs none, and in other systems. */
+function entriesFor(actor: any, spell: any): any[] | undefined {
+  const entries: any[] | undefined = actor.itemTypes?.spellcastingEntry;
+  if (!entries || spell.type !== "spell" || spell.isRitual) return undefined;
+  return entries.filter((e) => !!e.isFocusPool === !!spell.isFocusSpell);
+}
+
+/** Puts a spell about to be added into the only entry it fits, as the system leaves it out of all of them, where it can't be cast. */
+export function fileSpell(actor: any, spell: any, data: any) {
+  const entries = entriesFor(actor, spell);
+  if (!entries || entries.some((e) => e.id === data.system.location?.value)) return data;
+  const fitting = entries.filter((e) => spell.isFocusSpell || spell.traditions.has(e.tradition));
+  const value = fitting.length === 1 ? fitting[0].id : null;
+  return { ...data, system: { ...data.system, location: { ...data.system.location, value } } };
+}
+
+/** The entry a new spell is in, or what to do if it is in none. */
+export function spellEntry(actor: any, spell: any) {
+  const entries = entriesFor(actor, spell);
+  if (!entries) return {};
+  const found = entries.find((e) => e.id === spell.system.location?.value);
+  if (found) return { entry: found.name };
+  if (entries.length) {
+    const options = entries.map((e) => `${e.id} (${[e.name, e.tradition].filter(Boolean).join(", ")})`);
+    return { entry: null, next: `Can't be cast until system.location.value is set to the id of the spellcasting entry it belongs to: ${options.join(", ")}.` };
+  }
+  const kind = spell.isFocusSpell ? " for focus spells" : "";
+  return {
+    entry: null,
+    next: `Can't be cast yet: ${actor.name} has no spellcasting entry${kind}. Make one with create_document (an Item of type spellcastingEntry on the actor), then set the spell's system.location.value to its id.`,
+  };
+}
+
 /** Pathfinder Second Edition, by way of the pf2e system's own rolls. */
 export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
   /** Strikes have no option to skip their window. They read it from the click, where Shift means "not my usual setting". */

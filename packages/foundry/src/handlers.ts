@@ -11,6 +11,7 @@ import { hotbarHandlers } from "./hotbar.ts";
 import { itemHandlers } from "./items.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { moduleHandlers } from "./modules.ts";
+import { fileSpell, spellEntry } from "./pf2e.ts";
 import { describeFields } from "./schema.ts";
 import { near, rank } from "./search.ts";
 import { distanceBetween, squareAt } from "./scene.ts";
@@ -273,12 +274,12 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         sourceUuids.map(async (uuid) => {
           const item = await readable(env, uuid);
           if (item.documentName !== "Item") throw new Error(`${uuid} is not an item. Nothing was added.`);
-          return game.items.fromCompendium(item);
+          return fileSpell(actor, item, game.items.fromCompendium(item));
         }),
       );
       const added = await actor.createEmbeddedDocuments("Item", data);
       undo.record(`add ${added.map((i: any) => i.name).join(", ")} to ${actor.name}`, added.map(undo.created));
-      return { actor: actor.name, added: added.map((i: any) => ({ ...ref(i), ...spellClass(actor, i) })) };
+      return { actor: actor.name, added: added.map((i: any) => ({ ...ref(i), ...spellClass(actor, i), ...spellEntry(actor, i) })) };
     },
 
     async write_journal({ journalUuid, name, pages }) {

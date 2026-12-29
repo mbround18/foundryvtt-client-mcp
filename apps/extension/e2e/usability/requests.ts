@@ -120,6 +120,10 @@ const pf2e: Game = {
       system: { build: { attributes: { manual: true } }, abilities: { str: { mod: 4 }, dex: { mod: 2 }, con: { mod: 1 }, wis: { mod: -1 } } },
     });
     await add(run, hero, "Human", "Fighter", "Dagger", "Healing Potion (Minor)");
+    await create(run, "Item", {
+      name: "Arcane Spells", type: "spellcastingEntry",
+      system: { tradition: { value: "arcane" }, prepared: { value: "spontaneous" }, ability: { value: "int" }, slots: { slot1: { max: 2, value: 2 } } },
+    }, hero);
     await onSheet(page, hero, 'actor.update({ "system.attributes.hp.value": 3 }).then(() => {})');
     await isMine(page, hero);
     const save = (name: string) => `${name}: actor.saves.${name}.mod`;
@@ -132,6 +136,10 @@ const pf2e: Game = {
     {
       ask: "I drink my healing potion.",
       done: (page, { hero }) => onSheet(page, hero, 'actor.system.attributes.hp.value > 3 && !actor.items.some((i) => /Healing Potion/.test(i.name) && i.quantity > 0)'),
+    },
+    {
+      ask: "Add the fear and grease spells to my sheet.",
+      done: (page, { hero }) => onSheet(page, hero, '["Fear", "Grease"].every((name) => actor.itemTypes.spell.find((s) => s.name === name)?.spellcasting?.name === "Arcane Spells")'),
     },
   ],
 };
