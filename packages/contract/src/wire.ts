@@ -22,12 +22,16 @@ export type FeaturesRequest = { type: "request"; id: string; tool: "list_feature
 export type Update =
   | { state: "available" | "installing" | "installed"; version: string; date: string; problem?: string }
   | { state: "blocked"; problem: string };
-/** Sent to the browser, for the popup. */
-export type ServerInfo = { type: "server"; version: string; update?: Update };
-/** The user pressed Update in the popup, having been shown this version. */
+/** Signed releases the user can choose from, newest first. `problem` says why the list or the last choice failed. */
+export type Versions = { list: { version: string; date: string }[]; problem?: string };
+/** Sent to the browser, for the popup. Servers up to 0.1.2 leave out `versions`, and can only install an `update`. */
+export type ServerInfo = { type: "server"; version: string; update?: Update; versions?: Versions };
+/** The popup was opened, so fill in `versions`. */
+export type ListVersions = { type: "list_versions" };
+/** The user pressed the button in the popup, having been shown this version. It may be an older one. */
 export type InstallUpdate = { type: "install_update"; version: string };
 
-export type FromBrowser = Hello | Response | Features | InstallUpdate;
+export type FromBrowser = Hello | Response | Features | ListVersions | InstallUpdate;
 export type FromServer = { type: "welcome" } | Request | Features | ServerInfo;
 
 /** WebSocket close codes the server uses to say why it hung up. */

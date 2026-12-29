@@ -152,13 +152,16 @@ test("tells every session what the game can do, and remembers it while the tab r
 
 test("tells the browser about the server, and passes on the user's wish to update", async () => {
   const onInstallUpdate = vi.fn();
-  const b = await bridge({ onInstallUpdate });
+  const onListVersions = vi.fn();
+  const b = await bridge({ onInstallUpdate, onListVersions });
   b.describe({ type: "server", version: "1.0.0" });
   const seen: unknown[] = [];
   const ws = await pair(b, (m) => seen.push(m));
   await vi.waitFor(() => expect(seen).toEqual([{ type: "server", version: "1.0.0" }]));
   b.describe({ type: "server", version: "1.0.0", update: { state: "available", version: "1.1.0", date: "2027-01-04" } });
   await vi.waitFor(() => expect(seen).toHaveLength(2));
+  ws.send(JSON.stringify({ type: "list_versions" }));
   ws.send(JSON.stringify({ type: "install_update", version: "1.1.0" }));
   await vi.waitFor(() => expect(onInstallUpdate).toHaveBeenCalledWith("1.1.0"));
+  expect(onListVersions).toHaveBeenCalledOnce();
 });

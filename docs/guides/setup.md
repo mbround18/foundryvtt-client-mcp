@@ -36,10 +36,15 @@ from the gear menu.
 once an hour in use. The extension's icon then says **new**: open the popup and press **Update server**. The new version runs
 from your next Claude session, or once you reconnect it with `/mcp`. Claude can tell you about an update but cannot install one.
 
-An update is offered only if the developer signed it with a key that is not on GitHub, and the download must match that
+**Another version:** the popup always shows which server is running. Choose any version from the menu, for example to go back
+to an older one if a new one gives you trouble, and press the button. An older version keeps being offered the newest one.
+The menu has the signed releases, so 0.1.2 and later. It needs a server newer than 0.1.2.
+
+A version is installed only if the developer signed it with a key that is not on GitHub, and the download must match that
 signature. If the popup says an update was refused, do not download that release by hand either.
 
-Set `FOUNDRY_MCP_AUTO_UPDATE` for the server to change this: `on` installs signed updates without asking, `off` never looks for them.
+Set `FOUNDRY_MCP_AUTO_UPDATE` for the server to change this: `on` installs signed updates without asking, `off` never looks for them by itself; the
+menu in the popup still works. With `on`, a server you took back to an older version updates again the next time it starts.
 
 Versions 0.1.1 and older cannot do this, so download those once more by hand. This also helps if an update fails to install:
 

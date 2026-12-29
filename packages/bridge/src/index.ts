@@ -22,7 +22,9 @@ export type BridgeOptions = {
   connectWaitMs?: number;
   /** Called when a game connects, with what it can do and the extension's version if known. */
   onFeatures?: (features: Feature[], version?: string) => void;
-  /** Called when the user asks for an update in the extension's popup. */
+  /** Called when the user opens the extension's popup, which shows the versions to choose from. */
+  onListVersions?: () => void;
+  /** Called when the user chooses a version in the popup. */
   onInstallUpdate?: (version: string) => void;
 };
 
@@ -53,7 +55,7 @@ export class Bridge {
   #pending = new Map<string, Pending>();
 
   constructor(options: BridgeOptions) {
-    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, onFeatures: () => {}, onInstallUpdate: () => {}, ...options };
+    this.#options = { timeoutMs: 30_000, connectWaitMs: 4_000, onFeatures: () => {}, onListVersions: () => {}, onInstallUpdate: () => {}, ...options };
   }
 
   get port(): number {
@@ -151,6 +153,7 @@ export class Bridge {
       if (socket === this.#browser) {
         if (message?.type === "response") this.#settle(message);
         if (message?.type === "features") this.#learn(message);
+        if (message?.type === "list_versions") this.#options.onListVersions();
         if (message?.type === "install_update") this.#options.onInstallUpdate(message.version);
         return;
       }

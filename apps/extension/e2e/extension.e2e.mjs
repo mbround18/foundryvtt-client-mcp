@@ -43,7 +43,7 @@ const page = `<!doctype html><title>Fake Foundry</title><script>
   Object.assign(game, { modules: new Map([["dd-import", { active: location.search === "?maps" }]]), settings: { get: () => ({}) } });
 </script>`;
 
-let tmp, serverPath, site, driver, mcp, base, newServer;
+let tmp, serverPath, site, driver, mcp, base, newServer, oldServer;
 /** What GitHub would serve: a newer server, signed with a key made for this test. */
 const releases = {};
 
@@ -93,7 +93,7 @@ before(async () => {
 
   const key = join(tmp, "key");
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
-  const source = JSON.stringify({ url: `${base}/releases`, keys: [readFileSync(`${key}.pub`, "utf8")] });
+  const source = JSON.stringify({ url: `${base}/releases`, list: `${base}/releases/list`, keys: [readFileSync(`${key}.pub`, "utf8")] });
   const buildServer = (name, version) => {
     const out = join(tmp, name);
     const env = { ...process.env, SERVER_OUT: out, VERSION: version, TEST_SOURCE: source };
@@ -103,12 +103,24 @@ before(async () => {
   serverPath = buildServer("server.mjs", "0.0.9");
   newServer = readFileSync(buildServer("new.mjs", "0.0.10"));
   const name = "foundryvtt-client-mcp.mjs";
-  const files = { [name]: `sha256:${createHash("sha256").update(newServer).digest("hex")}` };
-  const list = join(tmp, "release.json");
-  writeFileSync(list, JSON.stringify({ repo: "mbround18/foundryvtt-client-mcp", version: "0.0.10", date: "2027-01-04", files }));
-  execFileSync("ssh-keygen", ["-q", "-Y", "sign", "-f", key, "-n", "release@mbround18", list]);
-  releases["latest/download/release.json"] = readFileSync(list);
-  releases["latest/download/release.json.sig"] = readFileSync(`${list}.sig`);
+  oldServer = readFileSync(buildServer("old.mjs", "0.0.8"));
+  const listed = [];
+  const publish = (version, server, ...folders) => {
+    const files = { [name]: `sha256:${createHash("sha256").update(server).digest("hex")}` };
+    const list = join(tmp, `release-${version}.json`);
+    writeFileSync(list, JSON.stringify({ repo: "mbround18/foundryvtt-client-mcp", version, date: "2027-01-04", files }));
+    execFileSync("ssh-keygen", ["-q", "-Y", "sign", "-f", key, "-n", "release@mbround18", list]);
+    for (const folder of [`download/v${version}`, ...folders]) {
+      releases[`${folder}/release.json`] = readFileSync(list);
+      releases[`${folder}/release.json.sig`] = readFileSync(`${list}.sig`);
+    }
+    releases[`download/v${version}/${name}`] = server;
+    const assets = [name, "release.json", "release.json.sig"].map((name) => ({ name }));
+    listed.push({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: "2027-01-04T10:00:00Z", assets });
+  };
+  publish("0.0.8", oldServer);
+  publish("0.0.10", newServer, "latest/download");
+  releases.list = JSON.stringify(listed);
   releases[`download/v0.0.10/${name}`] = "swapped by an attacker";
 
   mcp = await startSession();
@@ -190,7 +202,25 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   releases["download/v0.0.10/foundryvtt-client-mcp.mjs"] = newServer;
   await driver.findElement(By.id("install")).click();
   await popupText("update-title", "0.0.10 is installed");
-  assert.equal(await driver.findElement(By.id("install")).isDisplayed(), false);
+  assert.ok(readFileSync(serverPath).equals(newServer));
+
+  // Any other signed version can be chosen as well.
+  const pick = async (version) => {
+    await driver.wait(until.elementLocated(By.css(`#version option[value="${version}"]`)), 10_000);
+    await driver.wait(until.elementIsEnabled(driver.findElement(By.id("version"))), 10_000);
+    await driver.findElement(By.css(`#version option[value="${version}"]`)).click();
+  };
+  await pick("0.0.8");
+  await popupText("install", "Switch to 0.0.8");
+  await popupText("update-hint", "Older than the one running");
+  if (process.env.POPUP_SHOT) writeFileSync(`${process.env.POPUP_SHOT}.pick.png`, await driver.takeScreenshot(), "base64");
+  await driver.findElement(By.id("install")).click();
+  await popupText("update-title", "0.0.8 is installed");
+  assert.ok(readFileSync(serverPath).equals(oldServer));
+  await pick("0.0.10");
+  await popupText("install", "Update server");
+  await driver.findElement(By.id("install")).click();
+  await popupText("update-title", "0.0.10 is installed");
   assert.ok(readFileSync(serverPath).equals(newServer));
   assert.match((await mcp.status()).content[1].text, /0\.0\.10.*is installed.*reconnect/);
 

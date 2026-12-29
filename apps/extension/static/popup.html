@@ -15,24 +15,25 @@
       #update p:last-child { margin-bottom: 0; }
       #update-title { font-weight: 600; }
       #update-problem { color: light-dark(#b3261e, #f2b8b5); }
-      #update-problem:empty { display: none; }
+      #update p:empty { display: none; }
+      #update label { margin-bottom: 8px; }
+      #update button { width: 100%; }
       form { display: grid; gap: 12px; margin-bottom: 16px; }
       label { display: grid; gap: 4px; }
       label.inline { display: flex; align-items: center; gap: 8px; }
-      input:not([type="checkbox"]), button { font: inherit; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
+      input:not([type="checkbox"]), select, button { font: inherit; padding: 6px 8px; min-height: 32px; box-sizing: border-box; }
     </style>
   </head>
   <body>
     <h1>Claude for Foundry VTT</h1>
     <p id="status" role="status"></p>
-    <section id="update" hidden>
+    <section id="update" aria-label="Server version">
       <p id="update-title" role="status"></p>
       <p id="update-problem" role="alert"></p>
-      <p id="update-about">
-        Released <span id="update-date"></span> · <a id="update-notes" target="_blank" rel="noopener">What's new</a><br />
-        ✓ Signed by the developer
-      </p>
-      <p id="update-next">To start using it, reconnect with <code>/mcp</code> in Claude Code.</p>
+      <p id="update-next" hidden>To start using it, reconnect with <code>/mcp</code> in Claude Code.</p>
+      <label>Version <select id="version"></select></label>
+      <p id="update-about"><span id="update-trust"></span><br /><a id="update-notes" target="_blank" rel="noopener">What's new</a></p>
+      <p id="update-hint"></p>
       <button id="install" type="button">Update server</button>
     </section>
     <form id="access">
