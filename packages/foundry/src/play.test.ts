@@ -269,6 +269,18 @@ test("compendium search reads text and fields without exposing secrets", async (
   });
   expect(await call("search_compendiums", { limit: 2 })).toMatchObject({ total: 3, nextOffset: 2, results: [{ name: "Brawny" }, { name: "Large Ears" }] });
   expect(await call("search_compendiums", { limit: 2, offset: 2 })).toEqual({ total: 3, results: [expect.objectContaining({ name: "Odd" })] });
+  // Several names are looked for in one go, each with its own answer.
+  getIndex.mockClear();
+  expect(await call("search_compendiums", { query: ["Large Ears", "Brawney"], fields: ["type"] })).toEqual({
+    searches: [
+      { query: "Large Ears", total: 1, results: [expect.objectContaining({ name: "Large Ears" })] },
+      { query: "Brawney", total: 0, results: [], didYouMean: [expect.objectContaining({ name: "Brawny" })] },
+    ],
+  });
+  expect(getIndex).toHaveBeenCalledTimes(1);
+  // D&D has the same name for two editions.
+  getIndex.mockResolvedValueOnce(["2014", "2024"].map((rules) => ({ name: "Light", uuid: rules, type: "spell", system: { source: { rules } } })) as any);
+  expect((await call("search_compendiums", { query: "light" })).results.map((r: any) => r.rules)).toEqual(["2014", "2024"]);
   // Foundry fails on a path below one that it already looks up.
   env.game.packs[0].indexFields = new Set(["name", "system.source"]);
   await call("search_compendiums", { fields: ["system.source.rules", "system.price", "system.price.value", "system.sourceful"] });

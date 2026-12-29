@@ -21,7 +21,7 @@ function actor(items: any[], system: any, extra: any = {}) {
 
 function game(system: string, character: any = docs[0]) {
   env.game = {
-    ready: true, system: { id: system, title: system }, packs: new Map(),
+    ready: true, system: { id: system, title: system }, packs: new Map(), settings: { get: (_scope: string, key: string) => (key === "rulesVersion" ? "modern" : undefined) },
     user: { isGM: false, character }, collections: new Map([["Actor", docs]]),
   };
 }
@@ -75,10 +75,10 @@ test("a Savage Worlds sheet has dice, wounds, weapons and powers", async () => {
 test("a D&D sheet has armor class, attacks, slots and prepared spells", async () => {
   actor(
     [
-      item("class", "Fighter", { levels: 3 }),
+      item("class", "Fighter", { levels: 3, source: { rules: "2014" } }),
       item("weapon", "Longsword", { equipped: true, quantity: 1, uses: { max: "" } }, { labels: { toHit: "+5", reach: "reach 5 ft", damages: [{ label: "1d8 + 3 Slashing" }] } }),
-      item("spell", "Light", { level: 0, method: "spell", prepared: 0 }),
-      item("spell", "Fireball", { level: 3, method: "spell", prepared: 1 }, { labels: { range: "150 ft", damages: [{ label: "8d6 Fire" }] } }),
+      item("spell", "Light", { level: 0, method: "spell", prepared: 0, source: { rules: "2024" } }),
+      item("spell", "Fireball", { level: 3, method: "spell", prepared: 1, classIdentifier: "wizard", source: { rules: "2014" } }, { labels: { range: "150 ft", damages: [{ label: "8d6 Fire" }] } }),
       item("feat", "Second Wind", { uses: { value: 1, max: 2 } }),
       item("consumable", "Potion", { quantity: 2, equipped: false }),
     ],
@@ -92,20 +92,20 @@ test("a D&D sheet has armor class, attacks, slots and prepared spells", async ()
       spells: { spell1: { value: 1, max: 2, level: 1 }, spell9: { value: 0, max: 0, level: 9 }, pact: { value: 0 } },
       details: { level: 3 }, currency: { gp: 12, cp: 0 },
     },
-    { allApplicableEffects: () => [{ name: "Bless", active: true, isTemporary: true }, { name: "Defense", active: true, isTemporary: false }] },
+    { spellcastingClasses: { wizard: { name: "Wizard" } }, allApplicableEffects: () => [{ name: "Bless", active: true, isTemporary: true }, { name: "Defense", active: true, isTemporary: false }] },
   );
   game("dnd5e");
   expect(await sheet()).toEqual({
     uuid: "Actor.hero", name: "Hero", type: "character", owned: true, itemUuids: "Actor.hero.Item.<id>",
     statuses: [], effects: ["Bless"],
-    level: 3, classes: ["Fighter 3"], hp: "7/20", tempHp: 3, armorClass: 17, initiative: "+2", speed: { walk: "30 ft" }, proficiency: "+2",
+    rules: "2024", level: 3, classes: ["Fighter 3 (2014 rules)"], hp: "7/20", tempHp: 3, armorClass: 17, initiative: "+2", speed: { walk: "30 ft" }, proficiency: "+2",
     inspiration: true, hitDice: "2/3", currency: { gp: 12 },
     abilities: { str: "16 (+3), save +5" }, skills: { Stealth: "+4 proficient", Perception: "+1" }, passivePerception: 11,
     attacks: [{ id: "longsword", name: "Longsword", toHit: "+5", damage: ["1d8 + 3 Slashing"], range: "reach 5 ft", equipped: true }],
     spellcasting: { attack: "+5", saveDc: 13, slots: { "level 1": "1/2" } },
     spells: [
       { id: "light", name: "Light", level: 0 },
-      { id: "fireball", name: "Fireball", level: 3, prepared: true, damage: ["8d6 Fire"], range: "150 ft" },
+      { id: "fireball", name: "Fireball", level: 3, class: "Wizard", rules: "2014", prepared: true, damage: ["8d6 Fire"], range: "150 ft" },
     ],
     features: [{ id: "secondwind", name: "Second Wind", uses: "1/2" }],
     gear: [{ id: "potion", name: "Potion", quantity: 2, equipped: false }],

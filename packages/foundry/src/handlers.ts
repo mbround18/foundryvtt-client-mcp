@@ -223,27 +223,25 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       if (journals && (where || fields.length)) throw new Error("where and fields do not apply to journals; use inText.");
       const extra = [...new Set([...fields, ...Object.keys(where ?? {}), ...(inText && !journals ? ["system.description"] : [])])];
 
-      // Mentions of the very words asked for come before ones with the words apart.
-      const textRank = (text: string) => IN_TEXT + (text.toLowerCase().includes(query.toLowerCase()) ? 0 : 1);
-      const others: { name: string; hit: object }[] = [];
+      /** Everything a name or text could match, read once however many names are looked for. */
+      type Entry = { name: string; text?: string; hit: object };
       const found = await Promise.all(
         packs.map(async (p: any) => {
+          const entries: Entry[] = [];
           // Foundry fails on a path below one that it already looks up, such as D&D's system.source.
           const asked = extra.filter((path) => ![...(p.indexFields ?? []), ...extra].some((above) => path.startsWith(`${above}.`)));
           const index = await p.getIndex(asked.length ? { fields: asked } : undefined);
-          const entries = [...index].filter((e) => !type || e.type === type);
-          const hits: Hit<object>[] = [];
-          for (const entry of entries) {
+          for (const entry of index) {
+            if (type && entry.type !== type) continue;
             // Packs can hold secret blocks too, and a filter must not be a way to probe them.
             const e = extra.length ? { ...entry, system: stripSecrets(entry.system) } : entry;
             if (where && !Object.entries(where).every(([path, wanted]) => matchesPartly(getPath(e, path), wanted))) continue;
-            const named = rank(e.name, query);
-            const text = named === undefined && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
             const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
-            const hit = { ...ref(e), pack: p.title, text, fields: shown };
-            const fit = named ?? (text ? textRank(text) : undefined);
-            if (fit === undefined) others.push({ name: e.name, hit });
-            else hits.push({ rank: fit, hit });
+            entries.push({
+              name: e.name,
+              text: inText && !journals ? String(getPath(e, "system.description") ?? "") : undefined,
+              hit: { ...ref(e), pack: p.title, rules: e.system?.source?.rules || undefined, fields: shown },
+            });
           }
           if (inText && journals && query) {
             // The index has no page text, so this loads the journals themselves.
@@ -251,20 +249,32 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
               for (const child of journal.pages) {
                 if (!canRead(env, child)) continue;
                 const content = child.text?.content;
-                const text = excerpt(child.isOwner ? content : stripSecrets(content), query);
-                const named = rank(child.name, query);
-                const hit = { ...ref(child), journal: journal.name, pack: p.title, text };
-                const fit = named ?? (text ? textRank(text) : undefined);
-                if (fit === undefined) others.push({ name: child.name, hit });
-                else hits.push({ rank: fit, hit });
+                entries.push({
+                  name: child.name,
+                  text: child.isOwner ? content : stripSecrets(content),
+                  hit: { ...ref(child), journal: journal.name, pack: p.title },
+                });
               }
             }
           }
-          return hits;
+          return entries;
         }),
       );
-      const hits = found.flat();
-      return { ...page(hits, offset, limit), ...(hits.length ? {} : suggest(others, query, (o) => o.hit)) };
+      const all = found.flat();
+
+      const search = (wanted: string, most: number) => {
+        const hits: Hit<object>[] = [];
+        for (const { name, text, hit } of all) {
+          const named = rank(name, wanted);
+          const mention = text !== undefined && (named === undefined || journals) ? excerpt(text, wanted) : undefined;
+          // Mentions of the very words asked for come before ones with the words apart.
+          const fit = named ?? (mention ? IN_TEXT + (mention.toLowerCase().includes(wanted.toLowerCase()) ? 0 : 1) : undefined);
+          if (fit !== undefined) hits.push({ rank: fit, hit: { ...hit, text: mention } });
+        }
+        return { ...page(hits, offset, most), ...(hits.length ? {} : suggest(all, wanted, (e) => e.hit)) };
+      };
+      if (typeof query === "string") return search(query, limit ?? 50);
+      return { searches: query.map((wanted) => ({ query: wanted, ...search(wanted, limit ?? 10) })) };
     },
 
     async add_from_compendium({ actorUuid, sourceUuids }) {

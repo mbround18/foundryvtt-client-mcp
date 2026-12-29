@@ -147,9 +147,12 @@ export const tools = {
   },
   search_compendiums: {
     description:
-      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches the words of a name in any order, best match first; set inText to match descriptions and rules text too. When nothing matches, `didYouMean` lists similar names. Read a hit with get_document.",
+      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches the words of a name in any order, best match first; set inText to match descriptions and rules text too. When nothing matches, `didYouMean` lists similar names. Look up several things in one call with a list of names. D&D entries can exist for both the 2014 and 2024 rules, which `rules` tells apart. Read a hit with get_document.",
     input: z.object({
-      query: z.string().default(""),
+      query: z
+        .union([z.string(), z.array(z.string().min(1)).min(1).max(20)])
+        .default("")
+        .describe('One name, or a list such as ["Fire Bolt", "Mage Armor"], answered one by one in `searches`'),
       documentName: z.string().default("Item"),
       type: z.string().optional().describe('Subtype, e.g. "edge", "skill", "weapon"'),
       pack: z.string().optional().describe("Limit to one pack id from list_compendiums"),
@@ -161,7 +164,7 @@ export const tools = {
         ),
       fields: z.array(z.string()).default([]).describe('Fields to return with each hit, e.g. ["system.requirements"], to compare many at once'),
       offset,
-      limit: z.number().int().min(1).max(200).default(50),
+      limit: z.number().int().min(1).max(200).optional().describe("Default 50, or 10 for each of several names"),
     }),
     annotations: read,
   },

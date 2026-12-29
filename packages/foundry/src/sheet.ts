@@ -72,7 +72,10 @@ const swade: Reader = ({ system }, items) => {
   };
 };
 
-const dnd5e: Reader = ({ system }, items, { CONFIG }) => {
+const dnd5e: Reader = ({ system, spellcastingClasses }, items, { CONFIG, game }) => {
+  const rules = game.settings.get("dnd5e", "rulesVersion") === "legacy" ? "2014" : "2024";
+  /** Named only where it is not the edition this game plays by. */
+  const otherRules = (i: any) => (i.system.source?.rules && i.system.source.rules !== rules ? i.system.source.rules : undefined);
   const { abilities, attributes: at = {}, skills, spells: slots, details, currency } = system;
   const uses = (i: any) => track(i.system.uses);
   const effect = (i: any) => ({
@@ -84,11 +87,12 @@ const dnd5e: Reader = ({ system }, items, { CONFIG }) => {
   const spells = ofType(items, "spell");
   const proficiency = (value: number) => ({ 0.5: " half proficient", 1: " proficient", 2: " expertise" })[value] ?? "";
   return {
+    rules,
     level: details?.level,
     challenge: details?.cr,
     species: details?.race?.name,
     background: details?.background?.name,
-    classes: some(ofType(items, "class").map((i) => `${i.name} ${i.system.levels}`)),
+    classes: some(ofType(items, "class").map((i) => `${i.name} ${i.system.levels}${otherRules(i) ? ` (${otherRules(i)} rules)` : ""}`)),
     subclasses: some(names(ofType(items, "subclass"))),
     hp: track(at.hp),
     tempHp: nonZero(at.hp?.temp),
@@ -119,6 +123,8 @@ const dnd5e: Reader = ({ system }, items, { CONFIG }) => {
       id: i.id,
       name: i.name,
       level: i.system.level,
+      class: spellcastingClasses?.[i.system.classIdentifier]?.name,
+      rules: otherRules(i),
       // Only these are prepared; pact magic, innate spells and cantrips are always at hand.
       prepared: i.system.method === "spell" && i.system.level > 0 ? !!i.system.prepared : undefined,
       ...effect(i),

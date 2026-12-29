@@ -152,6 +152,14 @@ test("a new spell says which class it went to", async ({ run }) => {
   expect(armor).toMatchObject({ class: "Wizard" });
   expect(await filed(armor)).toBe("class:wizard");
 
+  // One search for several names, and both editions of each can be told apart from the sheet's.
+  const { searches } = await run("search_compendiums", { query: ["Fire Bolt", "Mage Armor"], documentName: "Item", type: "spell" });
+  expect(searches.map((s: any) => [s.query, s.results[0].name])).toEqual([["Fire Bolt", "Fire Bolt"], ["Mage Armor", "Mage Armor"]]);
+  expect(new Set(searches[0].results.map((r: any) => r.rules))).toEqual(new Set(["2014", "2024"]));
+  const sheet = await run("get_character", { actorUuid: uuid });
+  expect(sheet.rules).toBe("2024");
+  expect(sheet.spells.find((s: any) => s.name === "Mage Armor")).toMatchObject({ class: "Wizard" });
+
   // Both classes have Light, so someone has to choose.
   await learn("Cleric");
   const light = await learn("Light");
