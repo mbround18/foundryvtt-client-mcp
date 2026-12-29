@@ -12,14 +12,19 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
   const click = (kind: "Check" | "Damage") => ({ ctrlKey: false, metaKey: false, shiftKey: !!game.user.settings[`show${kind}Dialogs`] });
 
   /** Nor can they be told who may see the roll, so that is set on the message as it is made. */
-  async function posting<T>(visibility: string, roll: () => Promise<T>, ours = (m: any): boolean => m.rolls.length > 0) {
+  async function posting<T>(visibility: string, roll: () => Promise<T>, ours = (m: any): boolean => m.rolls.length > 0, waitMs = 0) {
     let message: any;
+    let posted = () => {};
+    const late = new Promise<void>((resolve) => (posted = resolve));
     const before = Hooks.on("preCreateChatMessage", (m: any) => void (ours(m) && m.applyMode(visibility)));
     const after = Hooks.on("createChatMessage", (m: any, _options: unknown, userId: string) => {
-      if (userId === game.user.id && ours(m)) message = m;
+      if (userId !== game.user.id || !ours(m)) return;
+      message = m;
+      posted();
     });
     try {
       const result = await roll();
+      if (waitMs && !message) await Promise.race([late, new Promise((resolve) => setTimeout(resolve, waitMs))]);
       return { roll: result, message };
     } finally {
       Hooks.off("preCreateChatMessage", before);
@@ -93,6 +98,12 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
     if (spell.spellcasting?.statistic) return;
     throw new Error(`${label} is not in a spellcasting entry. Set its system.location.value to the id of one of ${actor.name}'s.`);
   }
+
+  /** What a chat card is about. The last potion is gone once drunk, so then its compendium entry. */
+  const sourceOf = async (message: any) => {
+    const sourceId = message.flags?.pf2e?.origin?.sourceId;
+    return message.item ?? (sourceId ? await foundry.utils.fromUuid(sourceId) : undefined);
+  };
 
   const saveOf = (spell: any) => {
     const save = spell?.system.defense?.save;
@@ -218,9 +229,35 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
       };
     },
 
-    /** Pathfinder links them in the spell's text, for the GM to drag onto a token. */
+    async use(actor, { item: name, usage }) {
+      const items: any[] = actor.itemTypes.consumable ?? [];
+      const item = items.find((i) => [i.id, i.uuid].includes(name)) ?? items.find((i) => sameName(i.name, name));
+      if (!item) throw new Error(`${actor.name} has no consumable "${name}". Choose from: ${items.map((i) => i.name).join(", ") || "nothing"}.`);
+      if (usage) throw new Error(`${item.name} has one way to use it, so leave usage out. Nothing was used.`);
+      if (item.system.spell) throw new Error(`${item.name} holds a spell. Ask the user to cast it from the sheet. Nothing was used.`);
+      const { quantity, uses } = item.system;
+      if (quantity < 1 || (uses?.max && uses.value < 1)) throw new Error(`${actor.name} has no ${item.name} left. Nothing was used.`);
+
+      const { uuid } = item;
+      // The system does not wait for its own chat message.
+      const { message } = await posting("public", () => item.consume(), (m) => m.flags.pf2e?.origin?.uuid === uuid, 5_000);
+      const roll = message?.rolls[0];
+      return {
+        item,
+        message,
+        rolled: roll && {
+          dice: roll.result,
+          total: roll.total,
+          parts: (roll.instances ?? []).map((i: any) => ({ type: i.type, total: i.total, persistent: i.persistent || undefined })),
+          message,
+        },
+      };
+    },
+
+    /** Pathfinder links them in the text of the spell or item, for the GM to drag onto a token. */
     async effects(message) {
-      const text: string = message.item?.type === "spell" ? message.item.system.description.value : "";
+      const source = await sourceOf(message);
+      const text: string = ["spell", "consumable"].includes(source?.type) ? source.system.description.value : "";
       const uuids = new Set([...text.matchAll(/@UUID\[([^\]]+)\]/g)].map(([, uuid]) => uuid!));
       const linked = await Promise.all([...uuids].map((uuid) => foundry.utils.fromUuid(uuid)));
       return linked.filter((doc: any) => doc?.type === "effect");
@@ -233,16 +270,17 @@ export function pf2e({ game, foundry, Hooks }: FoundryEnv): D20Rules {
         throw new Error(`${effect.name} asks for a choice on screen. Ask the user to drag it from the chat card onto ${target.name}.`);
       }
       delete source._id;
-      const { item: spell, actor: caster, token } = message;
+      const { actor: caster, token } = message;
+      const spell = await sourceOf(message);
       const origin = message.flags.pf2e.origin;
       source._stats.compendiumSource = effect.uuid;
-      source.system.level.value = origin?.castRank ?? spell.rank;
+      source.system.level.value = origin?.castRank ?? spell.rank ?? spell.level;
       source.system.context = {
         origin: {
-          actor: caster.uuid,
+          actor: caster?.uuid ?? null,
           token: token?.uuid ?? null,
-          item: spell.uuid,
-          spellcasting: { attribute: { type: spell.attribute, mod: spell.spellcasting?.statistic?.attributeModifier?.value ?? 0 }, tradition: spell.spellcasting?.tradition ?? null },
+          item: origin?.uuid ?? spell.uuid,
+          spellcasting: spell.type !== "spell" ? null : { attribute: { type: spell.attribute, mod: spell.spellcasting?.statistic?.attributeModifier?.value ?? 0 }, tradition: spell.spellcasting?.tradition ?? null },
           rollOptions: origin?.rollOptions ?? [],
         },
         target: { actor: actor.uuid, token: target.documentName === "Token" ? target.uuid : null },

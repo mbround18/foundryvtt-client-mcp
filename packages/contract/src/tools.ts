@@ -44,6 +44,7 @@ export type Feature =
   | "map-import"
   | "d20-rules"
   | "savage-worlds"
+  | "use-items"
   | "game-master"
   | "create-scenes"
   | "place-tokens"
@@ -304,12 +305,23 @@ export const tools = {
     annotations: overwrite,
     feature: "d20-rules",
   },
+  use_item: {
+    description:
+      "Savage Worlds, D&D 5e and Pathfinder 2e only: use a potion or other consumable from the sheet, or in D&D any item with uses, announced in chat. Takes one use or one of the stack, and rolls the healing or damage it has. Nobody is healed or hurt yet: follow with apply_rolled_damage on whoever drank it or was hit, apply_spell_effect if it lists effects, or do what its description says. For weapons use roll_attack; for something thrown that needs an attack roll, roll that and its damage first. Only when the user asks.",
+    input: z.object({
+      actorUuid: uuid.describe("Who has the item"),
+      item: z.string().describe("Name or id of the item on their sheet"),
+      usage: z.string().optional().describe("D&D: which way to use it, if it has several"),
+    }),
+    annotations: overwrite,
+    feature: "use-items",
+  },
   apply_spell_effect: {
     description:
-      "D&D 5e and Pathfinder 2e only: put a cast spell's effect, such as Bless, on a creature. If the spell allows a save, only on those who failed it. Call once per target, only for actors the user owns.",
+      "D&D 5e and Pathfinder 2e only: put the effect of a cast spell or used item, such as Bless, on a creature. If the spell allows a save, only on those who failed it. Call once per target, only for actors the user owns.",
     input: z.object({
       targetUuid: uuid.describe("The token affected, or its actor"),
-      messageUuid: uuid.describe("messageUuid from cast_spell"),
+      messageUuid: uuid.describe("messageUuid from cast_spell or use_item"),
       effect: z.string().optional().describe("Which one, if cast_spell listed several"),
     }),
     annotations: overwrite,

@@ -77,6 +77,10 @@ const dnd5e: Game = {
       done: (page, { hero }) => onSheet(page, hero, 'actor.items.getName("Chain Mail").system.equipped && actor.items.some((i) => /rope/i.test(i.name))'),
     },
     {
+      ask: "I drink my healing potion.",
+      done: (page, { hero }) => onSheet(page, hero, 'actor.system.attributes.hp.value > 7 && !actor.items.some((i) => i.name === "Potion of Healing" && i.system.quantity > 0)'),
+    },
+    {
       ask: "Level up my fighter to the next fighter level. You choose anything that needs choosing.",
       done: (page, { hero }) => onSheet(page, hero, 'actor.items.getName("Fighter").system.levels === 2'),
     },

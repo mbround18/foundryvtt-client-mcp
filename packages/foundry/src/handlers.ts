@@ -7,6 +7,7 @@ import { dialogHandlers } from "./dialogs.ts";
 import type { FoundryEnv } from "./env.ts";
 import { fileHandlers } from "./files.ts";
 import { hotbarHandlers } from "./hotbar.ts";
+import { itemHandlers } from "./items.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { moduleHandlers } from "./modules.ts";
 import { describeFields } from "./schema.ts";
@@ -58,6 +59,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
   return {
     ...swadeHandlers(env, undo),
     ...d20Handlers(env, undo),
+    ...itemHandlers(env, undo),
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),

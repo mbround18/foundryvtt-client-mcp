@@ -237,6 +237,35 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
       };
     },
 
+    async use(actor, { item: name, usage }) {
+      const otherwise = "can't be used this way. Use roll_attack for a weapon and cast_spell for a spell.";
+      const { item, activity, activities } = pick(actor, name, usage, (a) => !["spell", "weapon"].includes(a.item?.type), otherwise);
+      if (["cast", "summon", "transform", "enchant"].includes(activity.type)) {
+        throw new Error(`${item.name} asks for more on screen. Ask the user to use it from the sheet. Nothing was used.`);
+      }
+      const { quantity, uses } = item.system;
+      const takesUse = [...(activity.consumption?.targets ?? [])].some((t: any) => t.type === "itemUses" && !t.target);
+      if (quantity === 0 || (takesUse && uses?.max && uses.value < 1)) throw new Error(`${actor.name} has no use of ${item.name} left. Nothing was used.`);
+
+      const message = { rollMode: "public" };
+      const result = mustRoll<any>(await activity.use({ create: false, subsequentActions: false }, NO_DIALOG, message));
+      const facts = { savingThrow: saveOf(activity), otherUsages: activities.length > 1 ? activities.filter((a) => a !== activity).map((a) => a.name) : undefined };
+      const used = { item, message: result.message, facts };
+      // The last one is gone from the sheet by now, so roll_attack_damage would not find it.
+      if (!["heal", "damage", "save"].includes(activity.type) || harmless(activity)) return used;
+      const rolls: any[] | undefined = await activity.rollDamage({}, NO_DIALOG, message);
+      if (!rolls?.length) return { ...used, facts: { ...facts, notRolled: "It was used, but a module or setting stopped its roll. Don't use another." } };
+      return {
+        ...used,
+        rolled: {
+          dice: rolls.map((r) => r.result).join(" + "),
+          total: rolls.reduce((sum, r) => sum + r.total, 0),
+          parts: rolls.map((r) => ({ type: r.options.type, total: r.total })),
+          message: rolls[0].parent,
+        },
+      };
+    },
+
     async effects(message) {
       const activity = message.getAssociatedActivity?.({ scaled: true });
       // Enchantments go on items.

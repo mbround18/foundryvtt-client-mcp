@@ -27,6 +27,7 @@ Build characters from compendium entries (search_compendiums, then add_from_comp
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
 In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.
 In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damage and apply_rolled_damage the same way, and cast_spell before rolling for a spell.
+Use potions and other consumables with use_item, which takes them off the sheet.
 To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens. list_tokens tells apart tokens that share a name.
 For music: upload_files or browse_files, then save_playlist, then play_sound.
 Never ask for, suggest or repeat a player's password; open_password_window lets the user type it in Foundry.

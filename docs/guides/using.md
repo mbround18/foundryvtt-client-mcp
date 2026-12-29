@@ -21,6 +21,7 @@ Ask in your own words. These are starting points.
   would be wounded, it asks whether to soak first.
 - *"Which outlaw is closest to me, and who is already hurt?"*
 - *"Reload my pistol."* (Savage Worlds, with ammo management on)
+- *"I drink my healing potion."* Claude takes it off your sheet and announces it in chat. In Savage Worlds its text says what it does.
 - *"I'm prone."*
 - *"Whose turn is it?"*
 - *"Say in character that we should leave."*
@@ -40,6 +41,7 @@ To reroll with a benny, click the reroll button on the chat card.
 - *"Cast Fireball with a 4th-level slot, roll a save for each goblin, and apply half to those who make it."*
 - *"Cast Bless on Mara and Aldous."*
 - *"Chromatic Orb at the ogre, cold damage."*
+- *"I drink my healing potion."*
 - *"Make a Stealth check against DC 15."*
 - *"Roll my death save."*
 
@@ -49,6 +51,7 @@ hit points. A few things are left to you:
 - Casting uses up the slot, focus points or daily use, and in D&D starts concentration. Spell areas and summoned creatures aren't
   placed on the map.
 - In Pathfinder, a spell effect that asks you to choose something has to be dragged from the chat card onto the token.
+- Scrolls, wands and other items that hold a spell are used from the sheet.
 - D&D doesn't count conditions, range or cover by itself, so tell Claude when you have advantage or a penalty.
 - In Pathfinder, say if it's your second or third attack this turn. Characters at 0 hit points aren't marked as dying until you ask.
 
@@ -172,7 +175,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage, users and their colours and characters, macro bars, playlists, module choices | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders and users, uploaded files, what was played or shown to players |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage, used-up potions and other items, users and their colours and characters, macro bars, playlists, module choices | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders and users, uploaded files, what was played or shown to players |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.
