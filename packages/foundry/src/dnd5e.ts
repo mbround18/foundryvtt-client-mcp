@@ -11,6 +11,18 @@ const harmless = (activity: any) =>
   ["attack", "save"].includes(activity.type) && !activity.damage?.parts?.length && !activity.item?.system.offersBaseDamage;
 const NO_DIALOG = { configure: false };
 
+/** The class a new spell was filed under. The system chooses it, unless several of the character's classes could have it. Only D&D actors have `spellcastingClasses`. */
+export function spellClass(actor: any, { type, system }: any) {
+  const classes: Record<string, { name: string }> = actor.spellcastingClasses ?? {};
+  const options = Object.keys(classes);
+  if (type !== "spell" || !options.length) return {};
+  const found = classes[system.classIdentifier];
+  if (found) return { class: found.name };
+  // Filed under something else, such as a feat or a species.
+  if (system.sourceItem) return {};
+  return { class: null, next: `Set system.sourceItem to the class it belongs to: ${options.map((c) => `class:${c}`).join(", ")}.` };
+}
+
 /** D&D Fifth Edition, by way of the dnd5e system's own rolls. */
 export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
   const { abilities, skills, tools } = CONFIG.DND5E as { abilities: Labelled; skills: Labelled; tools: Labelled };

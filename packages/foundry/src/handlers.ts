@@ -4,6 +4,7 @@ import { combatHandlers } from "./combat.ts";
 import { d20Handlers } from "./d20.ts";
 import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import { dialogHandlers } from "./dialogs.ts";
+import { spellClass } from "./dnd5e.ts";
 import type { FoundryEnv } from "./env.ts";
 import { fileHandlers } from "./files.ts";
 import { hotbarHandlers } from "./hotbar.ts";
@@ -277,7 +278,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       );
       const added = await actor.createEmbeddedDocuments("Item", data);
       undo.record(`add ${added.map((i: any) => i.name).join(", ")} to ${actor.name}`, added.map(undo.created));
-      return { actor: actor.name, added: added.map(ref) };
+      return { actor: actor.name, added: added.map((i: any) => ({ ...ref(i), ...spellClass(actor, i) })) };
     },
 
     async write_journal({ journalUuid, name, pages }) {

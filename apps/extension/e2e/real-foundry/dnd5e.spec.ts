@@ -138,6 +138,27 @@ test("spells take slots, scale, and leave their effects", async ({ page, run }) 
   await expect(run("roll_attack_damage", { actorUuid: caster.uuid, attack: "Fly" })).rejects.toThrow(/Fly rolls no damage/);
 });
 
+test("a new spell says which class it went to", async ({ run }) => {
+  const { uuid } = await run("create_document", { documentName: "Actor", data: { name: "Scholar", type: "character" } });
+  const learn = async (name: string) => {
+    const { results } = await run("search_compendiums", { query: name, documentName: "Item" });
+    return (await run("add_from_compendium", { actorUuid: uuid, sourceUuids: [results.find((r: any) => r.name === name).uuid] })).added[0];
+  };
+  const filed = async (spell: any) => (await run("get_document", { uuid: spell.uuid, paths: ["system.sourceItem"] })).data["system.sourceItem"];
+  await learn("Fighter");
+  expect(await learn("Fire Bolt")).not.toHaveProperty("class");
+  await learn("Wizard");
+  const armor = await learn("Mage Armor");
+  expect(armor).toMatchObject({ class: "Wizard" });
+  expect(await filed(armor)).toBe("class:wizard");
+
+  // Both classes have Light, so someone has to choose.
+  await learn("Cleric");
+  const light = await learn("Light");
+  expect(light).toMatchObject({ class: null, next: expect.stringMatching(/class:wizard.*class:cleric|class:cleric.*class:wizard/) });
+  expect(await filed(light)).toBeFalsy();
+});
+
 test("checks, saves and death saves", async ({ page, run }) => {
   const { uuid } = await run("create_document", {
     documentName: "Actor",

@@ -168,6 +168,24 @@ test("compendium items are copied onto the actor, all or nothing", async () => {
   expect(hero.createEmbeddedDocuments).not.toHaveBeenCalled();
 });
 
+test("a D&D spell comes with the class it went to, or the ones to choose from", async () => {
+  const hero = docs.find((d) => d.id === "hero");
+  const add = async (system: object, ...classes: string[]) => {
+    hero.spellcastingClasses = Object.fromEntries(classes.map((c) => [c, { name: c.toUpperCase() }]));
+    hero.createEmbeddedDocuments.mockResolvedValue([doc("Item", "bolt", 3, { type: "spell" }, { system })]);
+    const { added } = (await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword"] })) as any;
+    return added[0];
+  };
+  expect(await add({ classIdentifier: "wizard" }, "wizard", "cleric")).toMatchObject({ name: "bolt", class: "WIZARD" });
+  const unsure = await add({ classIdentifier: "" }, "wizard", "cleric");
+  expect(unsure.class).toBeNull();
+  expect(unsure.next).toMatch(/system\.sourceItem.*class:wizard, class:cleric/);
+  // Without a class that casts, or with a feat's own spell, there is nothing to say.
+  const plain = { uuid: "Item.bolt", name: "bolt", type: "spell" };
+  expect(await add({})).toEqual(plain);
+  expect(await add({ classIdentifier: "", sourceItem: "feat:magic-initiate" }, "wizard")).toEqual(plain);
+});
+
 test("describe_type lists subtypes, then defaults", async () => {
   expect(await call("describe_type", { documentName: "Item" })).toEqual({ types: ["edge"] });
   expect(await call("describe_type", { documentName: "Item", type: "edge" })).toMatchObject({ defaults: { rank: 0 } });
