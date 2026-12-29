@@ -82,7 +82,7 @@ test("a D&D sheet has armor class, attacks, slots and prepared spells", async ()
       abilities: { str: { value: 16, mod: 3, save: { value: 5 } } },
       attributes: {
         hp: { value: 7, max: 20, temp: 3 }, ac: { value: 17 }, init: { total: 2 }, prof: 2, exhaustion: 0, inspiration: true,
-        movement: { speeds: { walk: 30, fly: 0 }, units: "ft" }, spell: { attack: 5, dc: 13 }, hd: { value: 2, max: 3 }, death: { success: 0, failure: 0 },
+        movement: { speeds: { walk: 30, fly: 0, jump: 16 }, units: "ft" }, spell: { attack: 5, dc: 13 }, hd: { value: 2, max: 3 }, death: { success: 0, failure: 0 },
       },
       skills: { ste: { total: 4, value: 1, passive: 14 }, prc: { total: 1, value: 0, passive: 11 } },
       spells: { spell1: { value: 1, max: 2, level: 1 }, spell9: { value: 0, max: 0, level: 9 }, pact: { value: 0 } },

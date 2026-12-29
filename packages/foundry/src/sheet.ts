@@ -86,7 +86,8 @@ const dnd5e: Reader = ({ system }, items, { CONFIG }) => {
     tempHp: nonZero(at.hp?.temp),
     armorClass: at.ac?.value,
     initiative: signed(at.init?.total),
-    speed: mapped(at.movement?.speeds, (v) => (v ? `${v} ${at.movement.units}` : undefined)),
+    // How far someone jumps follows from their strength.
+    speed: mapped(at.movement?.speeds, (v, key) => (v && key !== "jump" ? `${v} ${at.movement.units}` : undefined)),
     proficiency: signed(at.prof),
     inspiration: at.inspiration || undefined,
     exhaustion: nonZero(at.exhaustion),
