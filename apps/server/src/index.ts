@@ -6,6 +6,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { describeCuts, fit } from "./fit.ts";
 import { readMap } from "./map-file.ts";
 import { uploadAll } from "./media-file.ts";
+import { searchedBy } from "./search.ts";
 import { Updater, type Source } from "./update.ts";
 import { isOutdated, updateNotice } from "./version.ts";
 
@@ -91,15 +92,16 @@ async function call(name: ToolName, args: any) {
     const { paths, ...rest } = args;
     return uploadAll(paths, (file) => bridge.call(name, { ...rest, file }));
   }
+  if (name === "search_compendiums") return searchedBy(extensionVersion, args, (one) => bridge.call(name, one));
   return bridge.call(name, args);
 }
 
 async function run(name: ToolName, args: any) {
   try {
-    const { text, cuts } = fit(await call(name, args));
+    const { text, cuts } = fit(await call(name, args), args);
     // Only with the call every session starts with, so it is said once.
     const news = name === "foundry_status" && (await notice());
-    const more = [cuts.length && describeCuts(name, cuts), news].filter((t) => !!t) as string[];
+    const more = [cuts.length && describeCuts(name, cuts, args), news].filter((t) => !!t) as string[];
     return { content: [text, ...more].map((text) => ({ type: "text" as const, text })) };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };

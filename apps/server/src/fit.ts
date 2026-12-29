@@ -10,6 +10,8 @@ const MIN_ENTRY = 300;
 
 /** `shown` and `of` count characters of a text, or entries of a list. Without `shown`, all of it is missing. */
 export type Cut = { path: string; shown?: number; of: number };
+/** The parts of a call that say where its answer starts. */
+export type Asked = { paths?: string[]; offset?: number };
 
 const size = (value: unknown) => JSON.stringify(value)?.length ?? 0;
 
@@ -60,25 +62,42 @@ function shrink(value: any, room: number, path: string, cuts: Cut[]): any {
   return isList ? inOrder.map(([, part]) => part) : Object.fromEntries(inOrder);
 }
 
+/** A search that lost results goes on from the last one shown, not from where its page would have ended. */
+function correctNextOffset(shrunk: any, cuts: Cut[], offset: number) {
+  for (const { path, shown } of cuts) {
+    const found = path.match(/^(?:searches\.(\d+)\.)?results$/);
+    if (!found || shown === undefined) continue;
+    const search = found[1] ? shrunk.searches[found[1]] : shrunk;
+    if (search.total !== undefined) search.nextOffset = offset + shown;
+  }
+}
+
 /** A result as text. One that is too long keeps its shape and small values, and loses the most from its largest parts. */
-export function fit(result: unknown, max = MAX_CHARS): { text: string; cuts: Cut[] } {
+export function fit(result: unknown, { offset = 0 }: Asked = {}): { text: string; cuts: Cut[] } {
   const text = JSON.stringify(result) ?? "null";
-  if (text.length <= max) return { text, cuts: [] };
+  if (text.length <= MAX_CHARS) return { text, cuts: [] };
   const cuts: Cut[] = [];
-  return { text: JSON.stringify(shrink(result, max - Math.min(REPORT_CHARS, max / 2), "", cuts)), cuts };
+  const shrunk = shrink(result, MAX_CHARS - REPORT_CHARS, "", cuts);
+  correctNextOffset(shrunk, cuts, offset);
+  return { text: JSON.stringify(shrunk), cuts };
 }
 
 /** Tells Claude what is missing and how to read it. */
-export function describeCuts(tool: string, cuts: Cut[]): string {
+export function describeCuts(tool: string, cuts: Cut[], { paths = [], offset = 0 }: Asked = {}): string {
   const isDocument = tool === "get_document";
   const largest = cuts.sort((a, b) => b.of - (b.shown ?? 0) - (a.of - (a.shown ?? 0))).slice(0, MAX_LISTED);
+  // The one path read from an offset came without its start, so what is counted here is too low by that much.
+  const from = isDocument && offset ? `data.${paths[0]}` : undefined;
   const list = largest.map(({ path, shown, of }) => {
-    const name = (isDocument ? path.replace(/^(data|calculated)\./, "") : path).slice(0, 150) || "result";
+    if (path === from && shown !== undefined) return `${paths[0]}: up to ${offset + shown} of ${offset + of}`;
+    const at = from && path.startsWith(`${from}.`) ? path.slice(from.length + 1).replace(/^\d+/, (i) => `${offset + Number(i)}`) : undefined;
+    const whole = at === undefined ? path : `${from}.${at}`;
+    const name = (isDocument ? whole.replace(/^(data|calculated)\./, "") : whole).slice(0, 150) || "result";
     return shown === undefined ? `${name}: left out` : `${name}: first ${shown} of ${of}`;
   });
   if (cuts.length > list.length) list.push(`and ${cuts.length - list.length} smaller parts`);
   const more = isDocument
-    ? "To read one, ask for it alone in paths, with the same expand; offset continues a text or list from where it stopped."
-    : "To see more, narrow the call, or read one document with get_document.";
+    ? "To read one, ask for it alone in paths, with the same expand; offset continues a text or list from the first number given here."
+    : "To see more, narrow the call, go on from nextOffset if there is one, or read one document with get_document.";
   return `The call worked, but its result was too long, so parts are cut short or left out. Never save a cut text back, and do not repeat a change.\n${more}\n${list.join("\n")}`;
 }

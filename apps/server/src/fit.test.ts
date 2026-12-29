@@ -22,6 +22,32 @@ test("a long text is cut and says where to go on, and everything small stays", (
   expect(describeCuts("get_document", cuts)).toContain(`\nsystem.story: first ${shown} of ${story.length}`);
 });
 
+test("reading on from an offset counts from the start of the whole text", () => {
+  const story = "x".repeat(120_000);
+  let at = 0;
+  for (let calls = 0; calls < 5; calls++) {
+    const { cuts } = fit({ data: { "system.story": story.slice(at) } });
+    if (!cuts.length) break;
+    const next = at + cuts[0]!.shown!;
+    expect(describeCuts("get_document", cuts, { paths: ["system.story"], offset: at })).toContain(`\nsystem.story: ${at ? "up to" : "first"} ${next} of 120000`);
+    at = next;
+  }
+  expect(at).toBeGreaterThan(75_000);
+  expect(at).toBeLessThan(120_000);
+  // What is inside an entry of the list has its own count.
+  expect(describeCuts("get_document", [{ path: "data.items.0.text", shown: 5, of: 9 }], { paths: ["items"], offset: 3 })).toContain("items.3.text: first 5 of 9");
+});
+
+test("the next page of a search starts where a shortened one stopped", () => {
+  const results = Array.from({ length: 200 }, (_, i) => ({ name: `Item ${i}`, fields: { text: "x".repeat(5_000) } }));
+  const one = JSON.parse(fit({ total: 500, results, nextOffset: 300 }, { offset: 100 }).text);
+  expect(one.results.length).toBeLessThan(200);
+  expect(one.nextOffset).toBe(100 + one.results.length);
+  const { searches } = JSON.parse(fit({ searches: [{ query: "a", total: 200, results }, { query: "b", total: 1, results: results.slice(0, 1) }] }).text);
+  expect(searches[0].nextOffset).toBe(searches[0].results.length);
+  expect(searches[1]).not.toHaveProperty("nextOffset");
+});
+
 test("every entry of a list keeps its name when there is room, and otherwise the first ones do", () => {
   const items = (n: number) => Array.from({ length: n }, (_, i) => ({ _id: `id${i}`, name: `Item ${i}`, system: { description: "x".repeat(5_000) } }));
   const some = JSON.parse(fit({ items: items(60) }).text);
