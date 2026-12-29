@@ -204,6 +204,9 @@ test("drinking the last D&D potion rolls its healing, though it is off the sheet
   actor.items = Object.assign([item], { get: () => item });
   drink.rollDamage.mockResolvedValueOnce(null);
   expect(await call("use_item", args)).toMatchObject({ used: "Potion", notRolled: expect.stringContaining("Don't use another") });
+  actor.items = Object.assign([item], { get: () => item });
+  drink.rollDamage.mockRejectedValueOnce(new Error("Unresolved term"));
+  expect(await call("use_item", args)).toMatchObject({ used: "Potion", notRolled: expect.stringMatching(/Unresolved term.*Don't use another/) });
 
   actor.items = [item];
   item.system.uses.value = 0;
@@ -211,7 +214,7 @@ test("drinking the last D&D potion rolls its healing, though it is off the sheet
   item.system.uses.value = 1;
   drink.type = "summon";
   await expect(call("use_item", args)).rejects.toThrow("from the sheet");
-  expect(drink.use).toHaveBeenCalledTimes(2);
+  expect(drink.use).toHaveBeenCalledTimes(3);
 });
 
 test("an unidentified item is used without telling what it is", async () => {

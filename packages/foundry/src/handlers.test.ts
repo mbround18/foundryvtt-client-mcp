@@ -171,15 +171,17 @@ test("compendium items are copied onto the actor, all or nothing", async () => {
 test("a D&D spell comes with the class it went to, or the ones to choose from", async () => {
   const hero = docs.find((d) => d.id === "hero");
   const add = async (system: object, ...classes: string[]) => {
-    hero.spellcastingClasses = Object.fromEntries(classes.map((c) => [c, { name: c.toUpperCase() }]));
+    hero.spellcastingClasses = Object.fromEntries(classes.map((c) => [c, { name: c.toUpperCase(), spellcasting: { type: c === "warlock" ? "pact" : "spell" } }]));
     hero.createEmbeddedDocuments.mockResolvedValue([doc("Item", "bolt", 3, { type: "spell" }, { system })]);
     const { added } = (await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword"] })) as any;
     return added[0];
   };
   expect(await add({ classIdentifier: "wizard" }, "wizard", "cleric")).toMatchObject({ name: "bolt", class: "WIZARD" });
-  const unsure = await add({ classIdentifier: "" }, "wizard", "cleric");
+  // The method decides which slots it takes, and the system only sets it along with a class it chose itself.
+  const unsure = await add({ classIdentifier: "", method: "spell" }, "wizard", "warlock");
   expect(unsure.class).toBeNull();
-  expect(unsure.next).toMatch(/system\.sourceItem.*class:wizard, class:cleric/);
+  expect(unsure.next).toMatch(/system\.sourceItem and system\.method.*class:wizard with spell, class:warlock with pact/);
+  expect((await add({ classIdentifier: "", method: "innate" }, "wizard", "warlock")).next).not.toContain("method");
   // Without a class that casts, or with a feat's own spell, there is nothing to say.
   const plain = { uuid: "Item.bolt", name: "bolt", type: "spell" };
   expect(await add({})).toEqual(plain);
