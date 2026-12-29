@@ -1,5 +1,6 @@
 import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, readable, statusesOf } from "./access.ts";
+import { descriptionText, shorten, stripSecrets } from "./data.ts";
 import type { FoundryEnv } from "./env.ts";
 
 type Sheet = Record<string, unknown>;
@@ -56,7 +57,14 @@ const swade: Reader = ({ system }, items) => {
       carried: carried(i),
     })),
     powers: ofType(items, "power").map((i) => ({
-      id: i.id, name: i.name, powerPoints: i.system.pp, damage: i.system.damage || undefined, range: i.system.range || undefined,
+      id: i.id,
+      name: i.name,
+      powerPoints: i.system.pp,
+      damage: i.system.damage || undefined,
+      range: i.system.range || undefined,
+      duration: i.system.duration || undefined,
+      trappings: i.system.trapping || undefined,
+      description: shorten(descriptionText(i.isOwner ? i.system.description : stripSecrets(i.system.description)), 500) || undefined,
     })),
     gear: items
       .filter((i) => i.type !== "weapon" && i.system.quantity !== undefined)

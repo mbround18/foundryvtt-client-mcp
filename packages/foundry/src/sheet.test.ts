@@ -43,7 +43,8 @@ test("a Savage Worlds sheet has dice, wounds, weapons and powers", async () => {
       item("edge", "Quick"),
       item("hindrance", "Heroic", { isMajor: true }),
       item("weapon", "Pistol", { damage: "2d6", range: "12/24/48", ap: 1, shots: 6, currentShots: 2, equipStatus: 4, quantity: 1, actions: { trait: "Shooting" } }),
-      item("power", "Bolt", { damage: "2d6", range: "8", pp: 1 }),
+      item("power", "Bolt", { damage: "2d6", range: "8", pp: 1, duration: "Instant", trapping: "Fire, ice", description: "<p>Hurls @UUID[x.y]{bolts}.</p><p>A raise adds 1d6.</p>" }),
+      item("power", "Wall", { pp: 2, description: '<p>Long.</p><section class="secret">hush</section>' + "x".repeat(900) }, { isOwner: false, testUserPermission: () => true }),
       item("gear", "Rope", { quantity: 2, equipStatus: 1 }),
     ],
     {
@@ -63,7 +64,10 @@ test("a Savage Worlds sheet has dice, wounds, weapons and powers", async () => {
     attributes: { agility: "d8", vigor: "d6" }, skills: { Shooting: "d8+1" },
     edges: ["Quick"], hindrances: ["Heroic (major)"],
     weapons: [{ id: "pistol", name: "Pistol", skill: "Shooting", damage: "2d6", range: "12/24/48", ap: 1, shots: "2/6", carried: "main hand" }],
-    powers: [{ id: "bolt", name: "Bolt", powerPoints: 1, damage: "2d6", range: "8" }],
+    powers: [
+      { id: "bolt", name: "Bolt", powerPoints: 1, damage: "2d6", range: "8", duration: "Instant", trappings: "Fire, ice", description: "Hurls bolts. A raise adds 1d6." },
+      { id: "wall", name: "Wall", powerPoints: 2, description: `Long. ${"x".repeat(494)}…` },
+    ],
     gear: [{ id: "rope", name: "Rope", quantity: 2, carried: "carried" }],
   });
 });
