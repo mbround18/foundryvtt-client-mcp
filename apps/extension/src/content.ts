@@ -1,12 +1,12 @@
 // Carries messages between the page and the background script; neither can reach the other directly.
 import type { Request } from "@foundryvtt-client-mcp/contract";
 import { listen, post, type FromPage } from "./messages.ts";
+import { isPage } from "./sites.ts";
 
 let port: browser.runtime.Port | undefined;
 
 function connect() {
-  // Match patterns cannot end exactly at "/game", so other pages of the site can get this far.
-  if (!/\/game\/?$/.test(location.pathname)) return;
+  if (!isPage(location.href, "game")) return;
   port = browser.runtime.connect({ name: "foundry" });
   port.onMessage.addListener((message) => post({ kind: "to-page", message: message as Request }));
 }

@@ -71,7 +71,11 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 | --- | --- |
 | Waiting for Claude | Start a Claude session with the server added |
 | Refused by the server | Update the extension and the server, or choose **Save and connect** if another browser took over |
+| You are on Foundry's login page | Join the game in that tab. Foundry returns you there when it restarts or your login ends |
+| Reload your Foundry tab | Reload it. This can be needed after the extension updates |
 | Open your Foundry game in a tab | Join the game, and choose **Allow on this site** if you have not yet; then reload the tab |
+
+The server's version and updates need only a running Claude session, not an open game.
 
 Several Claude sessions can use the game at once; they share the connection. To stop using a site, remove its permission
 in `about:addons`. To change the port, set `FOUNDRY_MCP_PORT` for the server and the same port in the popup.

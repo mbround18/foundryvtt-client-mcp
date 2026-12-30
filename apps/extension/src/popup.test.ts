@@ -15,7 +15,7 @@ beforeEach(() => {
   sent.length = 0;
   document.body.innerHTML = /<body>([\s\S]*)<script/.exec(html)![1]!;
   vi.stubGlobal("browser", {
-    runtime: { sendMessage: async (message: FromPopup) => (sent.push(message), report) },
+    runtime: { connect: () => {}, sendMessage: async (message: FromPopup) => (sent.push(message), report) },
     storage: { local: { get: async (defaults: object) => defaults } },
     tabs: { query: async () => [] },
   });
@@ -86,4 +86,16 @@ test("warns that a build from source is replaced, and shows why a version was no
   expect([menu().value, button().textContent]).toEqual(["0.1.4", "Install latest (0.1.4)"]);
   expect(text("update-hint")).toContain("built from source");
   expect(text("update-problem")).toBe("0.1.3 was not installed.");
+});
+
+test("offers versions on the login page, and says to join the game", async () => {
+  await open();
+  expect(text("update-hint")).toContain("Start a Claude session");
+  report = { state: "login", server: { type: "server", version: "0.1.3", versions: { list } } };
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(text("status")).toContain("login page");
+  expect([menu().value, button().disabled]).toEqual(["0.1.4", false]);
+  report = { state: "reload" };
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(text("status")).toContain("Reload");
 });

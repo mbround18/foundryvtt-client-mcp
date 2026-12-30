@@ -1,5 +1,5 @@
 import { DEFAULT_PORT } from "@foundryvtt-client-mcp/contract/wire";
-import type { FromPopup, Report, Status } from "./messages.ts";
+import { POPUP_PORT, type FromPopup, type Report, type Status } from "./messages.ts";
 import { siteOf } from "./sites.ts";
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,6 +16,8 @@ const RELEASES = "https://github.com/mbround18/foundryvtt-client-mcp/releases";
 const LABELS: Record<Status["state"], string> = {
   off: "Turned off.",
   "no-tab": "Open your Foundry game in a tab, and allow its site below.",
+  login: "You are on Foundry's login page. Join the game there to connect.",
+  reload: "Reload your Foundry tab to connect.",
   connecting: "Waiting for Claude. Is a Claude session running?",
   connected: "Connected.",
   refused: "Refused by the server.",
@@ -81,7 +83,8 @@ function showServer(report: Report) {
   element<HTMLAnchorElement>("update-notes").href = `${RELEASES}/tag/v${chosen}`;
 
   let hint = "";
-  if (running && !server.versions && !chosen)
+  if (!running && ["no-tab", "login", "reload"].includes(report.state)) hint = "Start a Claude session to see its server here.";
+  else if (running && !server.versions && !chosen)
     hint = isRelease(running)
       ? "This server is too old for the menu. A newer version appears here once it finds one."
       : "This session runs an older build. Reconnect it with /mcp in Claude Code to start the current one, then choose a version here.";
@@ -139,6 +142,8 @@ install.addEventListener("click", async () => {
 enabled.addEventListener("change", () => browser.storage.local.set({ enabled: enabled.checked }));
 
 async function load() {
+  // Has the background script reach the server for as long as this is open, even without a game.
+  browser.runtime.connect({ name: POPUP_PORT });
   const saved = await browser.storage.local.get({ enabled: true, port: DEFAULT_PORT });
   enabled.checked = saved.enabled;
   port.valueAsNumber = saved.port;
