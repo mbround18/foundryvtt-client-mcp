@@ -22,6 +22,8 @@ Ask in your own words. These are starting points.
 - *"Apply that damage to the guard."* Claude works out Shaken and wounds from the guard's toughness. If a character with a benny
   would be wounded, it asks whether to soak first.
 - *"Which outlaw is closest to me, and who is already hurt?"*
+- *"I cast bolt at the guard."* Claude rolls the arcane skill and takes the power points off your sheet, or one if the power
+  fails. Say so if you add power modifiers or more targets, because those cost extra. (Savage Worlds)
 - *"Reload my pistol."* (Savage Worlds, with ammo management on)
 - *"I drink my healing potion."* Claude takes it off your sheet and announces it in chat. In Savage Worlds its text says what it does.
 - *"I'm prone."*

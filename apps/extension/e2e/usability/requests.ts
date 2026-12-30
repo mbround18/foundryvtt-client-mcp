@@ -93,7 +93,7 @@ const swade: Game = {
       name: "Jo", type: "character",
       system: { attributes: { agility: { die: { sides: 8 } } }, wounds: { value: 1 }, bennies: { value: 2 }, powerPoints: { general: { value: 4, max: 10 } } },
     });
-    await add(run, hero, "Shooting", "Alertness", "Bolt");
+    await add(run, hero, "Shooting", "Spellcasting", "Alertness", "Bolt");
     await create(run, "Item", {
       name: "Pistol", type: "weapon",
       system: { damage: "2d6", range: "12/24/48", rangeType: 1, shots: 6, currentShots: 2, reloadType: "full", equipStatus: 4, actions: { trait: "Shooting" } },
@@ -106,6 +106,10 @@ const swade: Game = {
     { ask: "How badly hurt am I, and what does that do to my rolls?", says: () => [/\b(1|one)\b/i, number(-1)] },
     { ask: "What do I roll to shoot my pistol, and how many shots are left?", says: () => [/d6/i, /\b(2|two)\b/i] },
     { ask: "What can I do with my powers right now?", says: () => [/Bolt/i, number(4)] },
+    {
+      ask: "I cast Bolt with Spellcasting. Roll it for me.",
+      done: (page, { hero }) => onSheet(page, hero, "actor.system.powerPoints.general.value === 3"),
+    },
     {
       ask: "Raise my Shooting by one die type.",
       done: (page, { hero }) => onSheet(page, hero, 'actor.items.getName("Shooting").system.die.sides === 8'),

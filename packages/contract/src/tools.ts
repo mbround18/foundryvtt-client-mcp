@@ -217,11 +217,13 @@ export const tools = {
   },
   roll_trait: {
     description:
-      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the marked target (see target_tokens). Uses ammunition if the game tracks it. Never reroll without the user asking.",
+      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon or power also range, cover and its target's modifiers, using the marked target (see target_tokens). Uses ammunition if the game tracks it, and takes a power's points off the sheet. Never reroll without the user asking.",
     input: z.object({
       actorUuid: uuid,
-      trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the weapon\'s skill'),
+      trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the skill of the weapon or power'),
       weaponUuid: uuid.optional().describe("Attack with this weapon"),
+      powerUuid: uuid.optional().describe("Cast this power. If it does not name its skill, give the arcane skill as `trait`"),
+      powerPoints: z.number().int().min(0).optional().describe("All the points the casting costs, with modifiers and extra recipients. Defaults to the power's own cost"),
       unskilled: z.boolean().default(false).describe("Try a skill the character lacks, at d4-2"),
       ...rollOptions,
     }),

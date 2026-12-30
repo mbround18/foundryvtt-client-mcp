@@ -91,15 +91,23 @@ export function swadeHandlers(
   const BLIND = "Only the GM can see this roll.";
 
   return {
-    async roll_trait({ actorUuid, trait, weaponUuid, unskilled, modifiers, include, visibility }) {
+    async roll_trait({ actorUuid, trait, weaponUuid, powerUuid, powerPoints, unskilled, modifiers, include, visibility }) {
       requireSwade();
       const actor = await owned(env, actorUuid);
       const weapon = weaponUuid ? await owned(env, weaponUuid) : undefined;
       if (weapon && weapon.type !== "weapon") throw new Error(`${weapon.name} is not a weapon.`);
-      const name = trait ?? weapon?.system.actions?.trait;
-      if (!name) throw new Error("Name the skill or attribute to roll.");
+      const power = powerUuid ? await owned(env, powerUuid) : undefined;
+      if (power && power.type !== "power") throw new Error(`${power.name} is not a power.`);
+      if (weapon && power) throw new Error("Give a weapon or a power, not both.");
+      const item = weapon ?? power;
 
       const skills = [...(actor.items ?? [])].filter((i: any) => i.type === "skill");
+      const name = trait || item?.system.actions?.trait;
+      if (!name) {
+        throw new Error(power
+          ? `${power.name} does not say which arcane skill casts it. Give it as trait. Skills: ${skills.map((s: any) => s.name).join(", ") || "none"}.`
+          : "Name the skill or attribute to roll.");
+      }
       const skill = skills.find((s: any) => same(s.name, name) || same(s.system.swid, name));
       const attribute = Object.keys(actor.system.attributes ?? {}).find((a) => same(a, name));
       if (!skill && !attribute && !unskilled) {
@@ -108,20 +116,45 @@ export function swadeHandlers(
         );
       }
       if (weapon && !weapon.canExpendResources()) throw new Error(`${weapon.name} is out of ammunition. Nothing was rolled.`);
+      const cost = power && !power.system.innate ? (powerPoints ?? power.system.ppModifiers?.cost ?? power.system.pp ?? 0) : 0;
+      const withoutPoints = !!cost && game.settings.get("swade", "noPowerPoints");
+      const pool = power?.system.arcane || "general";
+      const points = cost && !withoutPoints ? Number(actor.system.powerPoints?.[pool]?.value ?? 0) : 0;
+      if (cost && !withoutPoints && points < cost) {
+        throw new Error(`${power.name} costs ${cost} power points, and ${actor.name} has ${points}${pool === "general" ? "" : ` for ${pool}`}. Nothing was rolled.`);
+      }
 
-      const mods: Modifier[] = [...modifiers, ...(weapon?.traitModifiers ?? [])];
+      const mods: Modifier[] = [...modifiers, ...(item?.traitModifiers ?? [])];
+      // With the No Power Points rule, the cost makes the roll harder instead.
+      if (withoutPoints) mods.push({ label: power.name, value: -Math.ceil(cost / 2) });
       const { built, all } = attribute && !skill
         ? await build(actor, "swadePreRollAttribute", include, (o) => actor.rollAttribute(attribute, o), mods)
-        : await build(actor, "swadePreRollSkill", include, (o) => actor.rollSkill(skill?.id ?? null, { ...o, item: weapon }), mods);
+        : await build(actor, "swadePreRollSkill", include, (o) => actor.rollSkill(skill?.id ?? null, { ...o, item }), mods);
       const title = skill?.name ?? (attribute ? attribute[0]!.toUpperCase() + attribute.slice(1) : `${name} (unskilled)`);
-      const { hidden, report } = await post(built, all, weapon ? `${title}: ${weapon.name}` : title, actor, visibility);
+      const { hidden, report } = await post(built, all, item ? `${title}: ${item.name}` : title, actor, visibility);
       if (weapon && !weapon.isMeleeWeapon) await weapon.consume();
-      if (hidden) return { ...report, result: BLIND };
+      const pays = cost > 0 && !withoutPoints;
+      if (hidden) {
+        return { ...report, result: BLIND, powerPoints: pays ? `${cost} on a success and 1 on a failure, not taken off yet: ask the GM how it went.` : undefined };
+      }
 
       const { successes } = built;
+      let spent: { spent: number; left: number } | undefined;
+      if (pays) {
+        // By the rules a power that fails costs one point.
+        const due = successes > 0 ? cost : 1;
+        const before = actor.toObject();
+        await actor.update({ [`system.powerPoints.${pool}.value`]: points - due });
+        undo.record(`power points for ${power.name}`, [undo.updated(actor, before)]);
+        spent = { spent: due, left: points - due };
+      }
+      const next = [
+        pays && successes <= 0 && cost > 1 && `If a reroll with a benny makes it succeed, ${cost - 1} more power points are due.`,
+        power && successes < 0 && "Backlash: by the rules the caster takes a level of Fatigue and their active powers end.",
+      ].filter(Boolean).join(" ");
       const raises = Math.max(successes - 1, 0);
       const outcome = successes < 0 ? "critical failure" : successes === 0 ? "failure" : raises ? `success with ${raises} raise(s)` : "success";
-      return { ...report, dice: built.result, total: built.total, againstTarget4: outcome };
+      return { ...report, dice: built.result, total: built.total, againstTarget4: outcome, powerPoints: spent, next: next || undefined };
     },
 
     async roll_damage({ itemUuid, raise, modifiers, include, visibility }) {
