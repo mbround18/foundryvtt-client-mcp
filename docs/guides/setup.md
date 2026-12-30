@@ -21,7 +21,7 @@ The extension tells you when there is a new version; see [Updating](#updating).
 
 ## 3. Connect
 
-1. Open your game in Firefox.
+1. Open Foundry in Firefox, log in and join the game. You must be in the game itself, not on the login page.
 2. Click the extension's icon, then **Allow on this site**, and accept Firefox's question. This is needed once per site.
 3. Start a new Claude session. The popup says **Connected**.
 
@@ -73,7 +73,7 @@ curl -fLo ~/.local/share/foundryvtt-client-mcp/server.mjs \
 | Refused by the server | Update the extension and the server, or choose **Save and connect** if another browser took over |
 | You are on Foundry's login page | Join the game in that tab. Foundry returns you there when it restarts or your login ends |
 | Reload your Foundry tab | Reload it. This can be needed after the extension updates |
-| Open your Foundry game in a tab | Join the game, and choose **Allow on this site** if you have not yet; then reload the tab |
+| Log in to your Foundry game in a tab | Log in and join the game, and choose **Allow on this site** if you have not yet; then reload the tab |
 
 The server's version and updates need only a running Claude session, not an open game.
 

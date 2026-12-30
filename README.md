@@ -64,7 +64,7 @@ You need Firefox 140+, Node 22+, Claude Code and a Foundry v14 game.
    claude mcp add --scope user foundry -- node ~/.local/share/foundryvtt-client-mcp/server.mjs
    ```
 
-3. Open your game, click the extension's icon and choose **Allow on this site**.
+3. Log in to your game until you see the map, then click the extension's icon and choose **Allow on this site**.
 4. Start a new Claude session and say *"Show me my character."*
 
 The [setup guide](docs/guides/setup.md) has more detail and troubleshooting.
