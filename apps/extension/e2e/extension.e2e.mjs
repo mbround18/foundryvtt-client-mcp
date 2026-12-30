@@ -1,5 +1,5 @@
 // The whole path in a real Firefox: MCP client -> server -> WebSocket -> extension -> page globals and back.
-// Uses Selenium because Playwright cannot install extensions in Firefox. The Foundry page here is a stand-in.
+// The Foundry page here is a stand-in; release.e2e.mjs uses the real one.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
@@ -9,11 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, test } from "node:test";
-import { Builder, By, until } from "selenium-webdriver";
-import firefox from "selenium-webdriver/firefox.js";
+import { By, until } from "selenium-webdriver";
+import { openPopupInTab, popupShows as shows, popupText as textOf, PORT, startFirefox } from "./firefox.mjs";
 
-const UUID = "5b1f8a52-6a0e-4c0b-9d0e-3f6f3c1d2a77";
-const PORT = "30199";
 const here = import.meta.dirname;
 
 const page = `<!doctype html><title>Fake Foundry</title><script>
@@ -125,12 +123,7 @@ before(async () => {
 
   mcp = await startSession();
 
-  const options = new firefox.Options().addArguments("-headless");
-  options.setPreference("extensions.webextensions.uuids", JSON.stringify({ "foundryvtt-client-mcp@mbround18": UUID }));
-  // Firefox's own "allow access?" prompt cannot be clicked from WebDriver; this accepts it.
-  options.setPreference("extensions.webextOptionalPermissionPrompts", false);
-  const service = new firefox.ServiceBuilder().addArguments("--allow-system-access");
-  driver = await new Builder().forBrowser("firefox").setFirefoxOptions(options).setFirefoxService(service).build();
+  driver = await startFirefox();
   await driver.installAddon(extension, true);
 });
 
@@ -141,24 +134,8 @@ after(async () => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
-/** WebDriver may not navigate to extension pages, so the browser itself opens the tab. */
-async function openPopupInTab(gameTab) {
-  await driver.setContext(firefox.Context.CHROME);
-  await driver.executeScript(
-    `gBrowser.selectedTab = gBrowser.addTab(arguments[0], {
-       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });`,
-    `moz-extension://${UUID}/popup.html`,
-  );
-  await driver.setContext(firefox.Context.CONTENT);
-  const handles = await driver.wait(async () => {
-    const all = await driver.getAllWindowHandles();
-    return all.length > 1 && all;
-  }, 10_000);
-  await driver.switchTo().window(handles.find((h) => h !== gameTab));
-}
-
-const popupShows = async (state) =>
-  driver.wait(until.elementLocated(By.css(`#status[data-state="${state}"]`)), 10_000);
+const popupShows = (state) => shows(driver, state);
+const popupText = (id, text) => textOf(driver, id, text);
 
 test("lists the tools", async () => {
   const { result } = await mcp.request("tools/list", {});
@@ -171,12 +148,14 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
 
   await driver.get(`${base}/game?x=1`);
   const gameTab = await driver.getWindowHandle();
-  await openPopupInTab(gameTab);
+  await openPopupInTab(driver, gameTab);
   await popupShows("no-tab");
   await driver.findElement(By.id("port")).clear();
   await driver.findElement(By.id("port")).sendKeys(PORT);
   await driver.findElement(By.css("#settings button")).click();
   await popupShows("no-tab");
+  // The server can be seen and updated without a game.
+  await driver.wait(until.elementTextContains(driver.findElement(By.id("update-title")), "0.0.9 → 0.0.10"), 10_000);
 
   // The game is already open: allowing its site must reach it without a reload.
   await driver.findElement(By.id("site")).sendKeys(base);
@@ -191,7 +170,6 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
 
   // A newer server is offered to the user, who alone can install it. A file that was swapped is refused.
   await driver.wait(async () => /version 0\.0\.10 .* is available/.test((await mcp.status()).content[1]?.text), 5_000);
-  const popupText = (id, text) => driver.wait(until.elementTextContains(driver.findElement(By.id(id)), text), 10_000);
   await popupText("update-title", "0.0.9 → 0.0.10");
   await popupText("update-about", "Signed by the developer");
   if (process.env.POPUP_SHOT) writeFileSync(process.env.POPUP_SHOT, await driver.takeScreenshot(), "base64");
@@ -231,7 +209,16 @@ test("reaches only an allowed site, follows the tab, and serves two sessions", a
   await popupShows("no-tab");
   assert.match((await mcp.status()).content[0].text, /No Foundry tab is connected/);
 
+  // Logged out: the popup says so, and still reaches the server.
   await driver.switchTo().window(gameTab);
+  await driver.get(`${base}/join`);
+  await driver.switchTo().window(popupTab);
+  await popupShows("login");
+  await popupText("update-title", "0.0.10 is installed");
+  assert.match((await mcp.status()).content[0].text, /login page/);
+
+  await driver.switchTo().window(gameTab);
+  await driver.navigate().back();
   await driver.navigate().back();
   await driver.switchTo().window(popupTab);
   await popupShows("connected");

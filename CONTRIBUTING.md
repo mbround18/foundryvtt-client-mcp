@@ -51,6 +51,11 @@ It tests one game system per run: Savage Worlds, or `FOUNDRY_SYSTEM=dnd5e pnpm t
 
 To try one of your own maps, set `FOUNDRY_E2E_MAP` to its path; the result is pictured in `dist/imported-map.png`.
 
+`pnpm test:release` goes through an update as a player would, with the same disposable Foundry and a real Firefox: it installs the
+signed releases from GitHub, joins the game, updates the extension to this checkout, logs out, and updates the server from the popup.
+It uses Selenium, because Playwright cannot install extensions in Firefox. Run it before each release, and after publishing
+with `PUBLISHED=1`, which goes from the release before to the newest one. The test browsers cannot reach port 30117, so your own session is safe.
+
 `SCREENSHOTS=1 pnpm test:foundry screenshots` retakes the pictures in `docs/images`.
 
 ### How well Claude copes
@@ -68,7 +73,7 @@ trust a clear difference, not a small one. `MODEL` picks another model. Full ans
 
 ## Releasing
 
-Run the **Release** workflow and choose which part of the version to raise. It runs CI, has Mozilla sign the extension
+Run `pnpm test:release` first; CI cannot, as it has no Foundry licence. Then run the **Release** workflow and choose which part of the version to raise. It runs CI, has Mozilla sign the extension
 (unlisted, so it does not appear in their store) and drafts a GitHub Release. Tick **dry run** to only build the files.
 
 It needs two repository secrets, `WEB_EXT_API_KEY` and `WEB_EXT_API_SECRET`, from
