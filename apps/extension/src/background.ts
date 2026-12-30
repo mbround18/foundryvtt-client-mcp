@@ -8,16 +8,21 @@ import {
   type FeaturesRequest,
   type FromBrowser,
   type FromServer,
+  type Request,
   type Response,
   type ServerInfo,
 } from "@foundryvtt-client-mcp/contract/wire";
-import type { FromPopup, Report, Status } from "./messages.ts";
-import { gamePages, siteOf } from "./sites.ts";
+import { POPUP_PORT, type FromPopup, type Report, type Status } from "./messages.ts";
+import { gamePages, isPage, loginPages, siteOf } from "./sites.ts";
 
 const RETRY_MS = 3_000;
+/** How long a call waits for a tab that is reloading. */
+const TAB_WAIT_MS = 4_000;
 
 type Port = browser.runtime.Port;
 const tabs = new Map<number, Port>();
+/** Open popups. They need the server too, to update it, whether or not there is a game. */
+const popups = new Set<Port>();
 const inFlight = new Map<string, Port>();
 const featuresOf = new Map<Port, Features["features"]>();
 let activeTab: number | undefined;
@@ -31,7 +36,7 @@ function setStatus(next: Status) {
   status = next;
   if (next.state !== "connected") server = undefined;
   const update = server?.update?.state === "available";
-  const connected = next.state === "connected";
+  const connected = next.state === "connected" && tabs.size > 0;
   void browser.browserAction.setBadgeBackgroundColor({ color: update ? "#1565c0" : connected ? "#2e7d32" : "#b3261e" });
   void browser.browserAction.setBadgeText({ text: update ? "new" : connected ? "on" : next.state === "refused" ? "!" : "" });
   void browser.browserAction.setTitle({ title: update ? "Claude for Foundry VTT: a server update is available" : null });
@@ -57,6 +62,31 @@ function announce() {
   if (features && status.state === "connected") send({ type: "features", features, version: browser.runtime.getManifest().version });
 }
 
+/** What keeps the game out of reach while no tab has reported one. */
+async function missing(): Promise<"no-tab" | "login" | "reload"> {
+  const { origins = [] } = await browser.permissions.getAll();
+  const url = origins.flatMap((site) => [...gamePages(site), ...loginPages(site)]);
+  const open = url.length ? await browser.tabs.query({ url }) : [];
+  const shows = (name: "game" | "join") => open.some((tab) => tab.status === "complete" && tab.url && isPage(tab.url, name));
+  return shows("game") ? "reload" : shows("join") ? "login" : "no-tab";
+}
+
+const ADVICE = {
+  "no-tab": "No Foundry tab is connected. Ask the user to open their game in Firefox and allow its site in the extension popup.",
+  login: "The user's Foundry tab is on the login page. Ask them to join the game there.",
+  reload: "The user's Foundry tab is not connected. Ask them to reload it.",
+};
+
+/** Run a call in the game, which may take a moment to come back after a reload. */
+async function pass(request: Request) {
+  const deadline = Date.now() + TAB_WAIT_MS;
+  while (!tabs.size && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  const port = tabs.get(activeTab ?? -1);
+  if (!port) return send({ type: "response", id: request.id, ok: false, error: ADVICE[await missing()] });
+  inFlight.set(request.id, port);
+  port.postMessage(request);
+}
+
 /** Drop any connection and, if everything needed is in place, dial again. */
 function reconnect() {
   clearTimeout(retry);
@@ -64,7 +94,7 @@ function reconnect() {
   socket = undefined;
   old?.close();
   if (!settings.enabled) return setStatus({ state: "off" });
-  if (!tabs.size) return setStatus({ state: "no-tab" });
+  if (!tabs.size && !popups.size) return setStatus({ state: "no-tab" });
 
   setStatus({ state: "connecting" });
   const ws = new WebSocket(`ws://127.0.0.1:${settings.port}`);
@@ -84,11 +114,7 @@ function reconnect() {
       server = message;
       return setStatus(status);
     }
-    if (message.type !== "request") return;
-    const port = tabs.get(activeTab ?? -1);
-    if (!port) return send({ type: "response", id: message.id, ok: false, error: "The Foundry tab was closed." });
-    inFlight.set(message.id, port);
-    port.postMessage(message);
+    if (message.type === "request") void pass(message);
   };
   ws.onclose = ({ code, reason }) => {
     if (ws !== socket) return;
@@ -100,12 +126,27 @@ function reconnect() {
   };
 }
 
+/** Scripts in game tabs can send messages here too; only the popup may speak for the user. */
+const isPopup = (sender?: browser.runtime.MessageSender) => sender?.url === browser.runtime.getURL("popup.html");
+
+browser.runtime.onConnect.addListener((port) => {
+  if (port.name !== POPUP_PORT || !isPopup(port.sender)) return;
+  popups.add(port);
+  // With a game, a connection that was refused stays so until the user asks: it may be in use by another browser.
+  if (!socket && !tabs.size) reconnect();
+  port.onDisconnect.addListener(() => {
+    popups.delete(port);
+    if (!tabs.size && !popups.size) reconnect();
+  });
+});
+
 browser.runtime.onConnect.addListener((port) => {
   const tabId = port.sender?.tab?.id;
   if (port.name !== "foundry" || tabId === undefined) return;
   tabs.set(tabId, port);
   activeTab = tabId;
-  if (!socket) reconnect();
+  if (socket) setStatus(status);
+  else reconnect();
 
   const question: FeaturesRequest = { type: "request", id: `features-${tabId}`, tool: "list_features", args: null };
   port.onMessage.addListener((message) => {
@@ -142,7 +183,9 @@ function forget(tabId: number, port: Port) {
   tabs.delete(tabId);
   if (activeTab === tabId) activeTab = [...tabs.keys()].at(-1);
   announce();
-  if (!tabs.size) reconnect();
+  if (tabs.size) return;
+  if (popups.size) setStatus(status);
+  else reconnect();
 }
 
 /** Run on exactly the sites the user has allowed. Firefox's own permission list is the only record of them. */
@@ -190,12 +233,17 @@ browser.tabs.onActivated.addListener(({ tabId }) => {
 });
 
 browser.runtime.onMessage.addListener((message: FromPopup, sender: browser.runtime.MessageSender) => {
-  // Scripts in game tabs can send messages here too; only the popup may speak for the user.
-  if (sender.url !== browser.runtime.getURL("popup.html")) return;
+  if (!isPopup(sender)) return;
   if (message.type === "reconnect") reconnect();
   if (message.type === "list_versions" || message.type === "install_update") send(message as FromBrowser);
-  return Promise.resolve<Report>({ ...status, server });
+  return report();
 });
+
+async function report(): Promise<Report> {
+  const reachable = tabs.size > 0 || status.state === "off" || status.state === "refused";
+  const shown = reachable ? status : { state: await missing() };
+  return { ...shown, server };
+}
 
 async function loadSettings() {
   settings = { ...settings, ...(await browser.storage.local.get(["enabled", "port"])) };

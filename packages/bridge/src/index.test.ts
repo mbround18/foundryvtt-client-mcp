@@ -17,8 +17,8 @@ afterEach(async () => {
 });
 
 const dial = (b: Bridge, origin = "moz-extension://abc") => new WebSocket(`ws://127.0.0.1:${b.port}`, { origin });
-const hello = (protocol = PROTOCOL_VERSION) =>
-  JSON.stringify({ type: "hello", protocol, page: "x" });
+const hello = (protocol = PROTOCOL_VERSION, page = "x") =>
+  JSON.stringify({ type: "hello", protocol, page });
 
 async function pair(b: Bridge, onRequest: (m: any, ws: WebSocket) => void = () => {}) {
   const ws = dial(b);
@@ -77,6 +77,30 @@ test("a newer browser replaces the older one", async () => {
   const first = closed(await pair(b));
   await pair(b);
   expect(await first).toBe(CloseCode.replaced);
+});
+
+test("a browser without a game does not take over from one with a game", async () => {
+  const b = await bridge();
+  const idle = () => {
+    const ws = dial(b);
+    ws.on("open", () => ws.send(hello(PROTOCOL_VERSION, "")));
+    return ws;
+  };
+  const welcome = (ws: WebSocket) => new Promise((resolve) => ws.once("message", resolve));
+  const first = idle();
+  await welcome(first);
+  const second = idle();
+  expect(await closed(first)).toBe(CloseCode.replaced);
+  // It joins a game later, over the same connection.
+  second.on("message", (raw) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === "request") echo(m, second);
+  });
+  const learned = vi.waitFor(() => expect(b.call("foundry_status", {})).resolves.toEqual({}));
+  second.send(JSON.stringify({ type: "features", features: [] }));
+  await learned;
+  expect(await closed(idle())).toBe(CloseCode.replaced);
+  expect(await b.call("foundry_status", { a: 1 })).toEqual({ a: 1 });
 });
 
 const echo = (m: any, ws: WebSocket) =>

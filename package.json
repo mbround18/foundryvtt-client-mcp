@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:e2e": "pnpm build && node --test apps/extension/e2e/extension.e2e.mjs",
     "test:foundry": "pnpm --filter @foundryvtt-client-mcp/extension test:foundry",
+    "test:release": "node --test apps/extension/e2e/release.e2e.mjs",
     "lint": "pnpm typecheck && pnpm --filter @foundryvtt-client-mcp/extension lint"
   },
   "devDependencies": {

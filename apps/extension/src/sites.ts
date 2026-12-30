@@ -5,8 +5,13 @@ export function siteOf(address: string): string {
   return `${protocol}//${hostname}/*`;
 }
 
-/** Where Foundry shows the game on an allowed site, with or without a route prefix. */
-export const gamePages = (site: string) => {
+/** One of Foundry's pages on an allowed site, with or without a route prefix. */
+const pages = (site: string, name: string) => {
   const root = site.replace(/\/\*$/, "");
-  return [`${root}/game*`, `${root}/*/game*`];
+  return [`${root}/${name}*`, `${root}/*/${name}*`];
 };
+export const gamePages = (site: string) => pages(site, "game");
+export const loginPages = (site: string) => pages(site, "join");
+
+/** Match patterns cannot end exactly at "/game", so they also find pages such as "/games". */
+export const isPage = (address: string, name: "game" | "join") => new RegExp(`/${name}/?$`).test(new URL(address).pathname);

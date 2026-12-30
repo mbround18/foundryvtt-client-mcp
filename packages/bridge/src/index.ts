@@ -48,6 +48,8 @@ export class Bridge {
   #starting: Promise<void> | undefined;
   #stopped = false;
   #browser: WebSocket | undefined;
+  /** Whether that browser has a game open, and is not only showing its popup. */
+  #playing = false;
   #sessions = new Set<WebSocket>();
   /** Kept while a tab reloads, so the tool list does not flicker. */
   /** Unknown until a game has connected. */
@@ -153,7 +155,10 @@ export class Bridge {
       }
       if (socket === this.#browser) {
         if (message?.type === "response") this.#settle(message);
-        if (message?.type === "features") this.#learn(message);
+        if (message?.type === "features") {
+          this.#playing = true;
+          this.#learn(message);
+        }
         if (message?.type === "list_versions") this.#options.onListVersions();
         if (message?.type === "install_update") this.#options.onInstallUpdate(message.version);
         return;
@@ -170,7 +175,9 @@ export class Bridge {
         this.#send(socket, { type: "welcome" });
         return this.#features && this.#send(socket, this.#features);
       }
+      if (this.#browser && this.#playing && !message.page) return socket.close(CloseCode.replaced, "Another browser is connected");
       const previous = this.#browser;
+      this.#playing = !!message.page;
       this.#browser = socket;
       if (previous) {
         previous.close(CloseCode.replaced, "Another browser connected");
@@ -224,7 +231,7 @@ export class Bridge {
     const target = this.#owner ?? this.#browser;
     if (!target) {
       throw new Error(
-        "No Foundry tab is connected. Ask the user to open their game in Firefox and check the extension popup says Connected.",
+        "No Foundry tab is connected. Ask the user to open their game in Firefox, past the login page, and check the extension popup says Connected.",
       );
     }
     const id = randomUUID();

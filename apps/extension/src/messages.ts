@@ -17,7 +17,10 @@ export function listen<E extends ToPage | FromPage>(kind: E["kind"], handle: (me
   }, { signal });
 }
 
-export type Status = { state: "off" | "no-tab" | "connecting" | "connected" | "refused"; detail?: string };
+/** `no-tab`, `login` and `reload` say what keeps the game out of reach; the server may be connected all the same. */
+export type Status = { state: "off" | "no-tab" | "login" | "reload" | "connecting" | "connected" | "refused"; detail?: string };
+/** The popup holds a port of this name while it is open. */
+export const POPUP_PORT = "popup";
 /** What the popup asks the background script. Every one is answered with a `Report`. */
 export type FromPopup = { type: "status" | "reconnect" | "list_versions" } | { type: "install_update"; version: string };
 export type Report = Status & { server?: ServerInfo };
