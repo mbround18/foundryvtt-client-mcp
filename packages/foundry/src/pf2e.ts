@@ -3,7 +3,7 @@ import { mustRoll, sameName, type D20Rules } from "./d20.ts";
 import type { FoundryEnv } from "./env.ts";
 
 const DEGREES = ["critical failure", "failure", "success", "critical success"];
-const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
+export const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
 const outcomeOf = (roll: any) => DEGREES[roll.degreeOfSuccess ?? -1];
 
 /** The character's spellcasting entries that hold this kind of spell. Undefined for anything that needs none, and in other systems. */

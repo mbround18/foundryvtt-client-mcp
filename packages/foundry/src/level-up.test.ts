@@ -248,6 +248,6 @@ test("it refuses what it cannot do, and says when the game does", async () => {
   expect(listeners()).toBe(0);
   settings.disableAdvancements = true;
   await expect(levelUp()).rejects.toThrow("system.levels");
-  env.game.system.id = "pf2e";
+  env.game.system.id = "swade";
   await expect(levelUp()).rejects.toThrow("D&D");
 });

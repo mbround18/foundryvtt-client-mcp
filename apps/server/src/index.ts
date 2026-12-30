@@ -25,7 +25,7 @@ const UPDATE_WAIT_MS = 5_000;
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
 Call foundry_status first to learn the game system and the user's character, then get_character for anything about a sheet.
 Build characters from compendium entries (search_compendiums with all their names at once, then one add_from_compendium) and check describe_type before writing system data by hand.
-In D&D 5e, take levels and classes with level_up.
+In D&D 5e, take levels and classes with level_up. In Pathfinder 2e, take levels with it once the character has a class.
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
 In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.
 In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damage and apply_rolled_damage the same way, and cast_spell before rolling for a spell.

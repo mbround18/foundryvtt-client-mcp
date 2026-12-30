@@ -1,4 +1,4 @@
-import { expect, test, type Run } from "./game.ts";
+import { expect, levelUp, test, type Run } from "./game.ts";
 
 /** Copies entries from the system's own compendiums. */
 async function add(run: Run, actorUuid: string, ...names: string[]) {
@@ -223,21 +223,6 @@ test("the last potion leaves the sheet and still heals, and undo brings it back"
   expect(await hitPoints(run, uuid)).toBe(1);
   expect(await potions()).toBe(1);
 });
-
-/** Answers open choices with the first options that fit, the way someone would who leaves it all to Claude. */
-async function levelUp(run: Run, args: { actorUuid: string; class?: string; hitPoints?: string }, wanted: Record<string, string[]> = {}) {
-  const choices: Record<string, string[]> = {};
-  for (let tries = 0; tries < 6; tries++) {
-    const answer = await run("level_up", { ...args, choices });
-    if (answer.saved) return answer;
-    for (const { choice, choose, options, problem } of answer.needs) {
-      if (problem) throw new Error(`${choice}: ${problem}`);
-      const names = options.map((o: any) => o.uuid ?? o);
-      choices[choice] = wanted[choice] ?? names.slice(0, typeof choose === "number" ? choose : 1);
-    }
-  }
-  throw new Error("There were always more choices.");
-}
 
 const character = (run: Run, name: string, hp: object = {}) =>
   run("create_document", {

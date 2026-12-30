@@ -323,21 +323,21 @@ export const tools = {
   },
   level_up: {
     description:
-      "D&D 5e only: raise a character by one level, in a class they have or a new one, be it their first or a multiclass. Gives hit points, features, proficiencies and spell slots by the game's own rules. Call it straight away with what you know: if something has to be chosen, such as a subclass, nothing changes and the answer lists every open choice with its options. Then call again with `choices`. Choose only what the user left to you, and ask them about the rest.",
+      "D&D 5e and Pathfinder 2e only: raise a character by one level, by the game's own rules, with its hit points, features, feats and other choices. In D&D that is in a class they have or a new one, be it their first or a multiclass. In Pathfinder, a character needs a class first, and multiclasses with a dedication feat. Call it straight away with what you know: if something has to be chosen, such as a subclass, nothing changes and the answer lists every open choice with its options. Then call again with `choices`. Choose only what the user left to you, and ask them about the rest.",
     input: z.object({
       actorUuid: uuid,
       class: z
         .string()
         .optional()
-        .describe('Name of a class on the sheet, or of a new one to take, or its compendium UUID. Leave out for a character with one class'),
+        .describe('Name of a class on the sheet, or in D&D of a new one to take, or its compendium UUID. Leave out for a character with one class'),
       hitPoints: z
         .enum(["average", "roll"])
         .optional()
-        .describe('Defaults to the average. "roll" is visible to the table. A character\'s very first level always gives the maximum'),
+        .describe('D&D only. Defaults to the average. "roll" is visible to the table. A character\'s very first level always gives the maximum'),
       choices: z
         .record(z.string(), z.array(z.string()))
         .default({})
-        .describe('By the names the answer gave, e.g. {"Fighter: Subclass": ["Champion"], "Fighter: Ability Score Improvement": ["Strength", "Strength"]}. Options go by name or UUID'),
+        .describe('By the names the answer gave, e.g. {"Fighter: Subclass": ["Champion"], "Fighter: Ability Score Improvement": ["Strength", "Strength"]} or {"Class feat": ["Sudden Charge"]}. Options go by name or UUID'),
     }),
     annotations: overwrite,
     feature: "level-up",

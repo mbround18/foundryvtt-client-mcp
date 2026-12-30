@@ -21,7 +21,7 @@ const model = process.env.MODEL ?? "sonnet";
 const AT_ONCE = 4;
 const FIRST_PORT = 30210;
 const LIMIT_MS = 180_000;
-const FEATURES = ["game-master", "create-scenes", "place-tokens", "browse-files", "file-upload", "use-items", system === "swade" ? "savage-worlds" : "d20-rules", ...(system === "dnd5e" ? ["level-up"] : [])];
+const FEATURES = ["game-master", "create-scenes", "place-tokens", "browse-files", "file-upload", "use-items", system === "swade" ? "savage-worlds" : "d20-rules", ...(system === "swade" ? [] : ["level-up"])];
 
 type Call = { tool: string; args: unknown; chars?: number };
 type Result = { ask: string; right: boolean; calls: Call[]; errors: string[]; resultChars: number; tokens: number; seconds: number; answer: string };

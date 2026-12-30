@@ -57,6 +57,11 @@ You get the average hit points unless you ask to roll. Nothing is saved until ev
 level back. Choose new spells afterwards, and swap earlier picks on the sheet. Claude tells you if your ability scores are too low
 for a second class, but the game allows it.
 
+In Pathfinder, *"level up my fighter"* works too, once the character has an ancestry, background and class. Claude goes through
+the feats, skill increase and attribute boosts the level gives, and lists the feats you qualify for. To multiclass, ask for the
+other class's dedication feat. Some prerequisites only a person can judge, so Claude tells you about those. New spells and spell
+slots are up to you afterwards.
+
 You can apply damage only to creatures you own, so as a player, leave that to the GM. The game counts resistances and temporary
 hit points. A few things are left to you:
 

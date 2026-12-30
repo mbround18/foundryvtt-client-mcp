@@ -1,24 +1,19 @@
 import type { ToolHandlers, ToolInput } from "@foundryvtt-client-mcp/contract";
 import { owned, readable } from "./access.ts";
+import { asOptions, choiceSheet, exactly, find, isUuid, list, shown, type Need, type Option } from "./choices.ts";
 import { sameName } from "./d20.ts";
 import type { FoundryEnv } from "./env.ts";
+import { levelUpPathfinder } from "./level-up-pf2e.ts";
 import type { recorder } from "./undo.ts";
 
 type Args = ToolInput<"level_up">;
-/** A choice still to be made. `options` holds names, or more where a name alone is not enough. */
-type Need = { choice: string; choose: number | string; options?: unknown[]; more?: string; problem?: string };
-type Option = { value: string; label: string };
-
 /** For a game that has stopped answering, say because a module holds the level up. The whole call gets a minute. */
 const PASS_MS = 25_000;
-const MAX_OPTIONS = 80;
 const MULTICLASS_MINIMUM = 13;
 
-export const canLevelUp = ({ game }: FoundryEnv) => game.system.id === "dnd5e";
+export const canLevelUp = ({ game }: FoundryEnv) => ["dnd5e", "pf2e"].includes(game.system.id);
 
 const rulesOf = (item: any): string | undefined => item.system?.source?.rules || undefined;
-const isUuid = (text: string) => text.includes(".");
-const list = (names: string[]) => names.join(", ") || "none";
 
 /** All items of a type in the compendiums this table has switched on. */
 const browse = (env: FoundryEnv, type: string, filters: Record<string, unknown> = {}): Promise<any[]> =>
@@ -32,16 +27,6 @@ const browse = (env: FoundryEnv, type: string, filters: Record<string, unknown> 
 function sameRules(docs: any[], rules: string | undefined): any[] {
   const matching = docs.filter((d) => !rules || !rulesOf(d) || rulesOf(d) === rules);
   return matching.length ? matching : docs;
-}
-
-const asOptions = (docs: any[]): Option[] => docs.map((d) => ({ value: d.uuid, label: d.name }));
-
-function shown(options: Option[]) {
-  const twice = (label: string) => options.filter((o) => sameName(o.label, label)).length > 1;
-  return {
-    options: options.slice(0, MAX_OPTIONS).map((o) => (twice(o.label) ? { name: o.label, uuid: o.value } : o.label)),
-    more: options.length > MAX_OPTIONS ? `${options.length - MAX_OPTIONS} more. Find them with search_compendiums and give the UUID.` : undefined,
-  };
 }
 
 /** Finds a class by what the caller calls it: on the sheet, or in the compendiums to take as a new one. */
@@ -142,49 +127,13 @@ function drive(env: FoundryEnv, manager: any, answer: (step: any) => Promise<unk
 
 /** Answers the steps of one level up from the caller's choices, and notes what is missing. */
 function chooser(env: FoundryEnv, args: Args, rollHitPoints?: (item: any) => Promise<number>) {
-  const needs: Need[] = [];
-  const chosen: Record<string, string[]> = {};
-  const notes: string[] = [];
-  const given = Object.keys(args.choices);
-  const asked = new Set<string>();
+  const { needs, chosen, notes, unknown, settle: settleNamed } = choiceSheet(args.choices);
   const { abilities } = env.CONFIG.DND5E;
 
-  /** The caller's picks for a choice. Each is named after its item, and numbered if that item has several alike. */
-  function ask(item: any, name: string): { title: string; picks?: string[] } {
-    let title = `${item.name}: ${name}`;
-    for (let n = 2; asked.has(title.toLowerCase()); n++) title = `${item.name}: ${name} ${n}`;
-    asked.add(title.toLowerCase());
-    const key = given.find((k) => sameName(k, title));
-    return { title, picks: key === undefined ? undefined : args.choices[key] };
-  }
-
   const labelled = (keys: Iterable<string>): Option[] => [...keys].map((k) => ({ value: k, label: abilities[k]?.label ?? k }));
-  const find = (options: Option[], pick: string): Option => {
-    const found = options.filter((o) => sameName(o.value, pick));
-    if (!found.length) found.push(...options.filter((o) => sameName(o.label, pick)));
-    if (found.length > 1) throw new Error(`Several are called ${pick}. Give the UUID.`);
-    if (!found.length) throw new Error(`${pick} is not one of the options.`);
-    return found[0]!;
-  };
-
-  /** Settles one choice. `read` throws what is wrong with the picks; without good ones it goes on the list. */
-  async function settle<T>(item: any, name: string, need: Omit<Need, "choice" | "problem">, read: (picks: string[]) => Promise<{ value: T; labels: string[] }>): Promise<T | undefined> {
-    const { title, picks } = ask(item, name);
-    let problem: string | undefined;
-    if (picks) {
-      try {
-        const { value, labels } = await read(picks);
-        chosen[title] = labels;
-        return value;
-      } catch (error) {
-        problem = (error as Error).message;
-      }
-    }
-    needs.push({ choice: title, ...need, problem });
-  }
-  const exactly = (count: number, picks: string[]) => {
-    if (picks.length !== count) throw new Error(`Choose ${count}, not ${picks.length}.`);
-  };
+  /** Each choice is named after its item. */
+  const settle = <T>(item: any, name: string, need: Omit<Need, "choice" | "problem">, read: (picks: string[]) => Promise<{ value: T; labels: string[] }>) =>
+    settleNamed(`${item.name}: ${name}`, need, read);
 
   /** Finds a document among the options or by UUID. `check` answers true, or why it cannot be taken. */
   async function document(docs: any[], pick: string, check: (doc: any) => true | string): Promise<any> {
@@ -386,7 +335,7 @@ function chooser(env: FoundryEnv, args: Args, rollHitPoints?: (item: any) => Pro
     needs,
     chosen,
     notes,
-    unknown: () => given.filter((k) => !asked.has(k.toLowerCase())),
+    unknown,
     async answer(step: any): Promise<unknown> {
       const { advancement } = step.flow;
       const kind = kinds[advancement.constructor.typeName];
@@ -417,9 +366,10 @@ export function levelHandlers(env: FoundryEnv, undo: ReturnType<typeof recorder>
   const { game, CONFIG } = env;
   return {
     async level_up(args) {
-      if (!canLevelUp(env)) throw new Error("level_up knows D&D 5e only. In other systems, edit the sheet.");
+      if (!canLevelUp(env)) throw new Error("level_up knows D&D 5e and Pathfinder 2e only. In other systems, edit the sheet.");
       const actor = await owned(env, args.actorUuid);
       if (actor.documentName !== "Actor" || actor.type !== "character") throw new Error(`${actor.name} is not a player character.`);
+      if (game.system.id === "pf2e") return levelUpPathfinder(env, undo, actor, args);
       if (game.settings.get("dnd5e", "disableAdvancements")) {
         throw new Error("This game has the system's level advancement switched off. Raise system.levels of the class with update_document and add what it gives by hand.");
       }

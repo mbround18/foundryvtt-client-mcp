@@ -141,6 +141,10 @@ const pf2e: Game = {
       ask: "Add the fear and grease spells to my sheet.",
       done: (page, { hero }) => onSheet(page, hero, '["Fear", "Grease"].every((name) => actor.itemTypes.spell.find((s) => s.name === name)?.spellcasting?.name === "Arcane Spells")'),
     },
+    {
+      ask: "Level up my fighter. You choose anything that needs choosing.",
+      done: (page, { hero }) => onSheet(page, hero, 'actor.level === 2 && ["class-2", "skill-2"].every((slot) => actor.itemTypes.feat.some((f) => f.system.location === slot))'),
+    },
   ],
 };
 
