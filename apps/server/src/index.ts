@@ -3,8 +3,10 @@ import { Bridge } from "@foundryvtt-client-mcp/bridge";
 import { DEFAULT_PORT, tools, type Feature, type ToolName, type ToolSpec } from "@foundryvtt-client-mcp/contract";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { describeCuts, fit } from "./fit.ts";
 import { readMap } from "./map-file.ts";
 import { uploadAll } from "./media-file.ts";
+import { searchedBy } from "./search.ts";
 import { Updater, type Source } from "./update.ts";
 import { isOutdated, updateNotice } from "./version.ts";
 
@@ -18,15 +20,16 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 
-const MAX_CHARS = 80_000;
 const UPDATE_WAIT_MS = 5_000;
 
 const instructions = `Plays and builds in Foundry VTT through the user's own browser tab, with that user's permissions.
-Call foundry_status first to learn the game system and the user's character.
-Build characters from compendium entries (search_compendiums, then add_from_compendium) and check describe_type before writing system data by hand.
+Call foundry_status first to learn the game system and the user's character, then get_character for anything about a sheet.
+Build characters from compendium entries (search_compendiums with all their names at once, then one add_from_compendium) and check describe_type before writing system data by hand.
+In D&D 5e, take levels and classes with level_up. In Pathfinder 2e, take levels with it once the character has a class.
 For a rules question, search_compendiums with documentName "JournalEntry" and inText.
 In Savage Worlds games use roll_trait and roll_damage rather than roll_dice, so the sheet's modifiers count, and apply_damage to work out what a hit does.
 In D&D 5e and Pathfinder 2e games use roll_check, roll_attack, roll_attack_damage and apply_rolled_damage the same way, and cast_spell before rolling for a spell.
+Use potions and other consumables with use_item, which takes them off the sheet.
 To set up a fight: import_map or create_scene if needed, place_tokens, start_combat, then advance_combat. Mark who is attacked with target_tokens. list_tokens tells apart tokens that share a name.
 For music: upload_files or browse_files, then save_playlist, then play_sound.
 Never ask for, suggest or repeat a player's password; open_password_window lets the user type it in Foundry.
@@ -90,20 +93,17 @@ async function call(name: ToolName, args: any) {
     const { paths, ...rest } = args;
     return uploadAll(paths, (file) => bridge.call(name, { ...rest, file }));
   }
+  if (name === "search_compendiums") return searchedBy(extensionVersion, args, (one) => bridge.call(name, one));
   return bridge.call(name, args);
 }
 
 async function run(name: ToolName, args: any) {
   try {
-    const text = JSON.stringify(await call(name, args)) ?? "null";
-    if (text.length > MAX_CHARS) {
-      throw new Error(
-        `The call succeeded, but its result is too large to return (${text.length} characters). Narrow a read with paths, limit or fewer expanded collections; do not repeat a change.`,
-      );
-    }
+    const { text, cuts } = fit(await call(name, args), args);
     // Only with the call every session starts with, so it is said once.
-    const more = name === "foundry_status" && (await notice());
-    return { content: [text, ...(more ? [more] : [])].map((text) => ({ type: "text" as const, text })) };
+    const news = name === "foundry_status" && (await notice());
+    const more = [cuts.length && describeCuts(name, cuts, args), news].filter((t) => !!t) as string[];
+    return { content: [text, ...more].map((text) => ({ type: "text" as const, text })) };
   } catch (error) {
     return { isError: true, content: [{ type: "text" as const, text: (error as Error).message }] };
   }

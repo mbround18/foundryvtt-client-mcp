@@ -53,6 +53,19 @@ To try one of your own maps, set `FOUNDRY_E2E_MAP` to its path; the result is pi
 
 `SCREENSHOTS=1 pnpm test:foundry screenshots` retakes the pictures in `docs/images`.
 
+### How well Claude copes
+
+`apps/extension/e2e/usability` puts what people really type ("Who is hurt?", "Level up my fighter") to Claude against the same test
+Foundry, and reports whether it got it right and how many calls, errors and tokens it took. Run `pnpm build` first, then:
+
+```sh
+FOUNDRY_SYSTEM=dnd5e node apps/extension/e2e/usability/measure.ts                       # this version
+FOUNDRY_SYSTEM=dnd5e node apps/extension/e2e/usability/measure.ts ../old/apps/server/dist/index.mjs   # an older one
+```
+
+It uses your own Claude account, so run it when a change is meant to help Claude, not on every commit. Answers differ from run to run:
+trust a clear difference, not a small one. `MODEL` picks another model. Full answers go to `dist/usability`.
+
 ## Releasing
 
 Run the **Release** workflow and choose which part of the version to raise. It runs CI, has Mozilla sign the extension

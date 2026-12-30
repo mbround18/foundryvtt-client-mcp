@@ -132,6 +132,46 @@ test("a weapon reloads as the sheet does, and says why when it cannot", async ()
   expect(await asked).toMatchObject({ reloaded: false, waiting: expect.stringContaining("magazine") });
 });
 
+test("a power is cast with its arcane skill and costs power points, fewer if it fails", async () => {
+  const points = () => actor.system.powerPoints.general.value;
+  const bolt: any = {
+    isOwner: true, documentName: "Item", type: "power", name: "Bolt", uuid: "Item.bolt", actor, traitModifiers: [],
+    system: { actions: { trait: "" }, pp: 1, arcane: "", ppModifiers: { cost: 2 } },
+  };
+  env.foundry.utils.fromUuid = async (u: string) => [actor, gun, bolt].find((d) => d.uuid === u);
+  const settings: any = { noPowerPoints: false };
+  env.game.settings = { get: (_: string, key: string) => settings[key] };
+  actor.id = "red";
+  actor.system.powerPoints = { general: { value: 10, max: 10 } };
+  actor.toObject = () => structuredClone({ system: { powerPoints: actor.system.powerPoints } });
+  actor.update = vi.fn(async (changes: any) => { actor.system.powerPoints.general.value = changes["system.powerPoints.general.value"]; });
+  actor.items.push({ type: "skill", id: "s2", name: "Spellcasting", system: { swid: "spellcasting" } });
+  const cast = (args: any = {}) => call("roll_trait", { actorUuid: "Actor.red", powerUuid: "Item.bolt", trait: "Spellcasting", ...args });
+
+  // Powers from the compendiums do not say which skill casts them.
+  await expect(call("roll_trait", { actorUuid: "Actor.red", powerUuid: "Item.bolt" })).rejects.toThrow(/arcane skill.*Spellcasting/i);
+  await expect(cast({ powerUuid: "Item.gun" })).rejects.toThrow("not a power");
+  await expect(cast({ powerPoints: 11 })).rejects.toThrow(/11.*10.*Nothing was rolled/);
+  expect(actor.rollSkill).not.toHaveBeenCalled();
+
+  expect(await cast()).toMatchObject({ rolled: "Spellcasting: Bolt", powerPoints: { spent: 2, left: 8 } });
+  expect(actor.rollSkill).toHaveBeenCalledWith("s2", expect.objectContaining({ item: bolt }));
+  expect(await cast({ powerPoints: 4 })).toMatchObject({ powerPoints: { spent: 4, left: 4 } });
+  const failed = await cast({ powerPoints: 3, modifiers: [{ label: "Dark", value: -10 }] });
+  expect(failed).toMatchObject({ againstTarget4: "failure", powerPoints: { spent: 1, left: 3 }, next: expect.stringMatching(/reroll.*2 more/) });
+
+  // A player must not learn from the points how a blind roll went.
+  expect(await cast({ visibility: "blind" })).toMatchObject({ powerPoints: expect.stringContaining("not taken off") });
+  bolt.system.innate = true;
+  expect(await cast()).not.toHaveProperty("powerPoints");
+  bolt.system.innate = false;
+  settings.noPowerPoints = true;
+  const free = await cast({ powerPoints: 3 });
+  expect(free.modifiers).toContainEqual({ label: "Bolt", value: -2 });
+  expect(free).not.toHaveProperty("powerPoints");
+  expect(points()).toBe(3);
+});
+
 test("attributes roll, and a missing skill is only tried unskilled when asked", async () => {
   await call("roll_trait", { actorUuid: "Actor.red", trait: "Vigor" });
   expect(actor.rollAttribute).toHaveBeenCalledWith("vigor", expect.anything());
@@ -263,6 +303,37 @@ test("compendium search reads text and fields without exposing secrets", async (
   expect(await names({ where: { "system.requirements": { type: "rank", value: 0 } } })).toEqual(["Brawny", "Odd"]);
   const secret = await call("search_compendiums", { query: "odd", fields: ["system.description"] });
   expect(JSON.stringify(secret)).not.toContain("secretly");
+  expect((await call("search_compendiums", { query: "strong large", inText: true })).results[0].text).toBe("Very Large and strong");
+  expect(await call("search_compendiums", { query: "Brawney" })).toEqual({
+    total: 0, results: [], didYouMean: [{ uuid: "Brawny", name: "Brawny", type: "edge", pack: "Edges" }],
+  });
+  expect(await call("search_compendiums", { limit: 2 })).toMatchObject({ total: 3, nextOffset: 2, results: [{ name: "Brawny" }, { name: "Large Ears" }] });
+  expect(await call("search_compendiums", { limit: 2, offset: 2 })).toEqual({ total: 3, results: [expect.objectContaining({ name: "Odd" })] });
+  // D&D and Pathfinder keep a description as { value }, which is read once however many names are looked for.
+  let reads = 0;
+  const potion = { name: "Potion", uuid: "potion", type: "consumable", system: { description: { get value() { reads++; return "<p>Regains hit points</p>"; } } } };
+  getIndex.mockResolvedValueOnce([potion] as any);
+  expect(await call("search_compendiums", { query: ["hit points", "regains", "object"], inText: true })).toMatchObject({
+    searches: [{ results: [{ name: "Potion", text: "Regains hit points" }] }, { total: 1 }, { total: 0 }],
+  });
+  expect(reads).toBeLessThan(4);
+  // Several names are looked for in one go, each with its own answer.
+  getIndex.mockClear();
+  expect(await call("search_compendiums", { query: ["Large Ears", "Brawney"], fields: ["type"] })).toEqual({
+    searches: [
+      { query: "Large Ears", total: 1, results: [expect.objectContaining({ name: "Large Ears" })] },
+      { query: "Brawney", total: 0, results: [], didYouMean: [expect.objectContaining({ name: "Brawny" })] },
+    ],
+  });
+  expect(getIndex).toHaveBeenCalledTimes(1);
+  // D&D has the same name for two editions.
+  getIndex.mockResolvedValueOnce(["2014", "2024"].map((rules) => ({ name: "Light", uuid: rules, type: "spell", system: { source: { rules } } })) as any);
+  expect((await call("search_compendiums", { query: "light" })).results.map((r: any) => r.rules)).toEqual(["2014", "2024"]);
+  // Foundry fails on a path below one that it already looks up.
+  env.game.packs[0].indexFields = new Set(["name", "system.source"]);
+  await call("search_compendiums", { fields: ["system.source.rules", "system.price", "system.price.value", "system.sourceful"] });
+  expect(getIndex).toHaveBeenLastCalledWith({ fields: ["system.price", "system.sourceful"] });
+  expect(await names({ query: "strong large", inText: true })).toEqual(["Brawny"]);
   expect(await call("search_compendiums", { query: "hide", inText: true, documentName: "JournalEntry" })).toMatchObject({
     total: 3,
     results: [{ name: "Hide" }, { name: "Ambush", text: "Stay low. Hide, prone" }, { name: "Cover", journal: "Combat", text: "Hide behind it" }],

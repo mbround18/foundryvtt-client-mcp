@@ -2,16 +2,22 @@ import type { ToolHandlers } from "@foundryvtt-client-mcp/contract";
 import { canRead, owned, readable, statusesOf } from "./access.ts";
 import { combatHandlers } from "./combat.ts";
 import { d20Handlers } from "./d20.ts";
-import { calculated, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
+import { calculated, descriptionText, excerpt, getPath, htmlToText, leafPaths, matchesPartly, stripSecrets } from "./data.ts";
 import { dialogHandlers } from "./dialogs.ts";
+import { spellClass } from "./dnd5e.ts";
 import type { FoundryEnv } from "./env.ts";
 import { fileHandlers } from "./files.ts";
 import { hotbarHandlers } from "./hotbar.ts";
+import { itemHandlers } from "./items.ts";
+import { levelHandlers } from "./level-up.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { moduleHandlers } from "./modules.ts";
+import { fileSpell, spellEntry } from "./pf2e.ts";
 import { describeFields } from "./schema.ts";
+import { near, rank } from "./search.ts";
 import { distanceBetween, squareAt } from "./scene.ts";
 import { settingsHandlers } from "./settings.ts";
+import { sheetHandlers } from "./sheet.ts";
 import { soundHandlers } from "./sounds.ts";
 import { swadeHandlers } from "./swade.ts";
 import { tableHandlers } from "./table.ts";
@@ -19,14 +25,27 @@ import { recorder, type History } from "./undo.ts";
 import { userHandlers } from "./users.ts";
 
 const ref = (doc: any) => ({ uuid: doc.uuid, name: doc.name, type: doc.type });
-const matches = (name: string | undefined, query: string) => (name ?? "").toLowerCase().includes(query.toLowerCase());
-const page = <T>(all: T[], limit: number) => ({ total: all.length, results: all.slice(0, limit) });
+type Hit<T> = { rank: number; hit: T };
+/** The part asked for, best first, and where the next one starts. */
+const page = <T>(all: Hit<T>[], offset: number, limit: number) => ({
+  total: all.length,
+  results: all.sort((a, b) => a.rank - b.rank).slice(offset, offset + limit).map(({ hit }) => hit),
+  nextOffset: offset + limit < all.length ? offset + limit : undefined,
+});
+/** What to say besides nothing when nothing was found. */
+const suggest = <T extends { name?: string }, S>(things: T[], query: string, show: (thing: T) => S) => {
+  const close = near(things, query);
+  return close.length ? { didYouMean: close.map(show) } : {};
+};
 
 /** Where a token really is: its own x and y lag behind while Foundry animates a move. */
 const savedPosition = (token: any): { x: number; y: number } => ({ x: token._source.x, y: token._source.y });
 
 /** SWADE sets up no token bars, so its wounds would go unseen. Ignored where an actor has no such value. */
 const ALWAYS_TRACKED = ["wounds", "fatigue"];
+
+/** Entries named for the query are nearly always what was meant, so they come before mentions in text. */
+const IN_TEXT = 9;
 
 const GM_NAMED = new Set(["Scene", "Playlist", "Folder"]);
 
@@ -43,6 +62,8 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
   return {
     ...swadeHandlers(env, undo),
     ...d20Handlers(env, undo),
+    ...itemHandlers(env, undo),
+    ...levelHandlers(env, undo),
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
@@ -53,6 +74,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     ...fileHandlers(env),
     ...soundHandlers(env, undo),
     ...tableHandlers(env),
+    ...sheetHandlers(env),
 
     foundry_status() {
       const { user } = game;
@@ -70,24 +92,26 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       };
     },
 
-    search_documents({ documentName, query, type, ownedOnly, limit }) {
-      const found = game.collections
+    search_documents({ documentName, query, type, ownedOnly, offset = 0, limit }) {
+      const visible = game.collections
         .get(documentName)
         .filter(
           (d: any) =>
             // The names of scenes, playlists and folders can give things away; players see some of them only by other names.
             (GM_NAMED.has(documentName) ? d.isOwner : d.testUserPermission(game.user, "LIMITED")) &&
             (!ownedOnly || d.isOwner) &&
-            (!type || d.type === type) &&
-            matches(d.name, query),
+            (!type || d.type === type),
         );
-      return page(
-        found.map((d: any) => ({ ...ref(d), folder: d.folder?.name, owned: d.isOwner })),
-        limit,
-      );
+      const show = (d: any) => ({ ...ref(d), folder: d.folder?.name, owned: d.isOwner });
+      const hits = visible.flatMap((d: any) => {
+        const fit = rank(d.name, query);
+        return fit === undefined ? [] : [{ rank: fit, hit: show(d) }];
+      });
+      return { ...page(hits, offset, limit), ...(hits.length ? {} : suggest(visible, query, show)) };
     },
 
-    async get_document({ uuid, paths, expand }) {
+    async get_document({ uuid, paths, expand, offset = 0 }) {
+      if (offset && paths?.length !== 1) throw new Error("offset goes with exactly one path.");
       const doc = await readable(env, uuid);
       const source = doc.toObject();
       for (const name of Object.keys(doc.collections ?? {})) {
@@ -98,10 +122,14 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       const clean = doc.isOwner ? <T>(value: T) => value : stripSecrets;
       const inSystem = (paths ?? ["system"]).filter((p) => p === "system" || p.startsWith("system."));
       const worked = Object.assign({}, ...inSystem.map((p) => calculated(doc, shown, p, clean)));
+      const part = (path: string) => {
+        const value = getPath(shown, path) ?? null;
+        return offset && (typeof value === "string" || Array.isArray(value)) ? value.slice(offset) : value;
+      };
       return {
         uuid: doc.uuid,
         owned: doc.isOwner,
-        data: paths ? Object.fromEntries(paths.map((p) => [p, getPath(shown, p) ?? null])) : shown,
+        data: paths ? Object.fromEntries(paths.map((p) => [p, part(p)])) : shown,
         calculated: Object.keys(worked).length ? worked : undefined,
       };
     },
@@ -190,26 +218,32 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
       }));
     },
 
-    async search_compendiums({ query, documentName, type, pack, inText, where, fields, limit }) {
+    async search_compendiums({ query, documentName, type, pack, inText, where, fields, offset = 0, limit }) {
       const packs = visiblePacks(documentName).filter((p: any) => !pack || p.collection === pack);
       if (pack && !packs.length) throw new Error(`No visible ${documentName} pack "${pack}".`);
       const journals = documentName === "JournalEntry";
       if (journals && (where || fields.length)) throw new Error("where and fields do not apply to journals; use inText.");
       const extra = [...new Set([...fields, ...Object.keys(where ?? {}), ...(inText && !journals ? ["system.description"] : [])])];
 
+      /** Everything a name or text could match, read once however many names are looked for. */
+      type Entry = { name: string; text?: string; hit: object };
       const found = await Promise.all(
         packs.map(async (p: any) => {
-          const entries = [...(await p.getIndex(extra.length ? { fields: extra } : undefined))].filter((e) => !type || e.type === type);
-          const hits: any[] = [];
-          for (const entry of entries) {
+          const entries: Entry[] = [];
+          // Foundry fails on a path below one that it already looks up, such as D&D's system.source.
+          const asked = extra.filter((path) => ![...(p.indexFields ?? []), ...extra].some((above) => path.startsWith(`${above}.`)));
+          const index = await p.getIndex(asked.length ? { fields: asked } : undefined);
+          for (const entry of index) {
+            if (type && entry.type !== type) continue;
             // Packs can hold secret blocks too, and a filter must not be a way to probe them.
             const e = extra.length ? { ...entry, system: stripSecrets(entry.system) } : entry;
             if (where && !Object.entries(where).every(([path, wanted]) => matchesPartly(getPath(e, path), wanted))) continue;
-            const named = matches(e.name, query);
-            const text = !named && inText && !journals ? excerpt(getPath(e, "system.description"), query) : undefined;
-            if (!named && !text) continue;
             const shown = fields.length ? Object.fromEntries(fields.map((f) => [f, getPath(e, f) ?? null])) : undefined;
-            hits.push({ named, hit: { ...ref(e), pack: p.title, text, fields: shown } });
+            entries.push({
+              name: e.name,
+              text: inText && !journals && query ? descriptionText(getPath(e, "system.description")) : undefined,
+              hit: { ...ref(e), pack: p.title, rules: e.system?.source?.rules || undefined, fields: shown },
+            });
           }
           if (inText && journals && query) {
             // The index has no page text, so this loads the journals themselves.
@@ -217,18 +251,32 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
               for (const child of journal.pages) {
                 if (!canRead(env, child)) continue;
                 const content = child.text?.content;
-                const text = excerpt(child.isOwner ? content : stripSecrets(content), query);
-                const named = matches(child.name, query);
-                if (named || text) hits.push({ named, hit: { ...ref(child), journal: journal.name, pack: p.title, text } });
+                entries.push({
+                  name: child.name,
+                  text: descriptionText(child.isOwner ? content : stripSecrets(content)),
+                  hit: { ...ref(child), journal: journal.name, pack: p.title },
+                });
               }
             }
           }
-          return hits;
+          return entries;
         }),
       );
-      // Entries named for the query are nearly always what was meant, so they come before mentions in text.
-      const hits = found.flat();
-      return page([...hits.filter((h) => h.named), ...hits.filter((h) => !h.named)].map((h) => h.hit), limit);
+      const all = found.flat();
+
+      const search = (wanted: string, most: number) => {
+        const hits: Hit<object>[] = [];
+        for (const { name, text, hit } of all) {
+          const named = rank(name, wanted);
+          const mention = text !== undefined && (named === undefined || journals) ? excerpt(text, wanted) : undefined;
+          // Mentions of the very words asked for come before ones with the words apart.
+          const fit = named ?? (mention ? IN_TEXT + (mention.toLowerCase().includes(wanted.toLowerCase()) ? 0 : 1) : undefined);
+          if (fit !== undefined) hits.push({ rank: fit, hit: { ...hit, text: mention } });
+        }
+        return { ...page(hits, offset, most), ...(hits.length ? {} : suggest(all, wanted, (e) => e.hit)) };
+      };
+      if (typeof query === "string") return search(query, limit ?? 50);
+      return { searches: query.map((wanted) => ({ query: wanted, ...search(wanted, limit ?? 10) })) };
     },
 
     async add_from_compendium({ actorUuid, sourceUuids }) {
@@ -238,12 +286,12 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
         sourceUuids.map(async (uuid) => {
           const item = await readable(env, uuid);
           if (item.documentName !== "Item") throw new Error(`${uuid} is not an item. Nothing was added.`);
-          return game.items.fromCompendium(item);
+          return fileSpell(actor, item, game.items.fromCompendium(item));
         }),
       );
       const added = await actor.createEmbeddedDocuments("Item", data);
       undo.record(`add ${added.map((i: any) => i.name).join(", ")} to ${actor.name}`, added.map(undo.created));
-      return { actor: actor.name, added: added.map(ref) };
+      return { actor: actor.name, added: added.map((i: any) => ({ ...ref(i), ...spellClass(actor, i), ...spellEntry(actor, i) })) };
     },
 
     async write_journal({ journalUuid, name, pages }) {

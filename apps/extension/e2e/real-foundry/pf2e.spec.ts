@@ -1,4 +1,4 @@
-import { expect, test, type Run } from "./game.ts";
+import { expect, levelUp, test, type Run } from "./game.ts";
 
 async function find(run: Run, documentName: string, query: string) {
   const { results } = await run("search_compendiums", { query, documentName });
@@ -194,6 +194,32 @@ test("casting takes slots and focus points, and leaves effects", async ({ page, 
   await expect(cast("Lay on Hands")).rejects.toThrow(/no focus points/);
 });
 
+test("a new spell goes into the entry it fits", async ({ run }) => {
+  const { uuid: hero } = await run("create_document", { documentName: "Actor", data: { name: "Learner", type: "character" } });
+  const learn = async (name: string) => (await run("add_from_compendium", { actorUuid: hero, sourceUuids: [await find(run, "Item", name)] })).added[0];
+  const entry = async (name: string, tradition: string, prepared: string) =>
+    (await run("create_document", {
+      documentName: "Item", parentUuid: hero,
+      data: { name, type: "spellcastingEntry", system: { tradition: { value: tradition }, prepared: { value: prepared }, ability: { value: "cha" } } },
+    })).uuid.split(".").at(-1);
+  expect(await learn("Fear")).toMatchObject({ entry: null, next: expect.stringContaining("no spellcasting entry") });
+  const arcane = await entry("Studies", "arcane", "spontaneous");
+  expect(await learn("Fireball")).toMatchObject({ entry: "Studies" });
+  expect(await run("get_character", { actorUuid: hero })).toMatchObject({
+    spellcasting: [{ id: arcane, name: "Studies", spells: [{ name: "Fireball" }] }], spellsWithoutEntry: [{ name: "Fear" }],
+  });
+  expect(await learn("Bless")).toMatchObject({ entry: null, next: expect.stringContaining(arcane) });
+  expect(await learn("Lay on Hands")).toMatchObject({ entry: null, next: expect.stringContaining("focus") });
+  await entry("Devotion", "divine", "focus");
+  expect(await learn("Lay on Hands")).toMatchObject({ entry: "Devotion" });
+  const divine = await entry("Faith", "divine", "prepared");
+  expect(await learn("Bless")).toMatchObject({ entry: "Faith" });
+  // Fear is on both lists.
+  const fear = await learn("Fear");
+  expect(fear).toMatchObject({ entry: null, next: expect.stringContaining(divine) });
+  expect(fear.next).toContain(arcane);
+});
+
 test("pop-up windows can be read and answered", async ({ page, run }) => {
   const assurance = await find(run, "Item", "Assurance");
   const trained = (...skills: string[]) =>
@@ -225,4 +251,98 @@ test("pop-up windows can be read and answered", async ({ page, run }) => {
   const messages = await page.evaluate("game.messages.size") as number;
   await run("answer_dialog", { button: check.buttons.at(-1) });
   expect(await page.evaluate("game.messages.size")).toBe(messages + 1);
+});
+
+test("consumables are used up, heal, and leave their effects", async ({ page, run }) => {
+  const { uuid } = await run("create_document", { documentName: "Actor", data: { name: "Drinker", type: "character" } });
+  await run("create_document", { documentName: "Item", parentUuid: uuid, data: { name: "Tough", type: "class", system: { hp: 40 } } });
+  await run("update_document", { uuid, changes: { "system.attributes.hp.value": 1 } });
+  for (const name of ["Healing Potion (Minor)", "Cheetah's Elixir (Lesser)"]) {
+    await run("add_from_compendium", { actorUuid: uuid, sourceUuids: [await find(run, "Item", name)] });
+  }
+  const has = (name: string) => page.evaluate(`fromUuidSync("${uuid}").items.some((i) => i.name === "${name}")`);
+
+  const drunk = await run("use_item", { actorUuid: uuid, item: "healing potion (minor)" });
+  expect(drunk).toMatchObject({ left: { quantity: 0 }, rolled: { total: expect.any(Number), messageUuid: expect.any(String) } });
+  expect(await has("Healing Potion (Minor)")).toBe(false);
+  await run("apply_rolled_damage", { targetUuid: uuid, messageUuid: drunk.rolled.messageUuid });
+  expect(await hitPoints(run, uuid)).toBe(1 + drunk.rolled.total);
+  // Nobody put them on a map, and the healing was still announced.
+  expect(await page.evaluate("game.messages.contents.at(-1).content")).toContain("Drinker");
+  await run("undo_last_change");
+  await run("undo_last_change");
+  expect(await hitPoints(run, uuid)).toBe(1);
+  expect(await has("Healing Potion (Minor)")).toBe(true);
+
+  // Used up too, so its effect is found through the compendium.
+  const elixir = await run("use_item", { actorUuid: uuid, item: "Cheetah's Elixir (Lesser)" });
+  expect(elixir).toMatchObject({ effects: [expect.stringContaining("Cheetah")], messageUuid: expect.any(String) });
+  await run("apply_spell_effect", { targetUuid: uuid, messageUuid: elixir.messageUuid });
+  expect(await page.evaluate(`fromUuidSync("${uuid}").itemTypes.effect.map((e) => e.name).join()`)).toContain("Cheetah");
+});
+
+test("a fighter takes levels with feats, boosts and skills, and can go back", async ({ page, run }) => {
+  test.setTimeout(180_000);
+  const { uuid: actorUuid } = await run("create_document", {
+    documentName: "Actor", data: { name: "Climber", type: "character", system: { skills: { arcana: { rank: 1 }, medicine: { rank: 1 } } } },
+  });
+  await expect(run("level_up", { actorUuid })).rejects.toThrow(/no class/);
+  for (const name of ["Human", "Fighter"]) {
+    let answer = await run("add_from_compendium", { actorUuid, sourceUuids: [await find(run, "Item", name)] });
+    while (answer.dialogs?.length) answer = await run("answer_dialog", { button: answer.dialogs[0].buttons[0] });
+  }
+  /** All that is saved, but for when it was. */
+  const sheet = () =>
+    page.evaluate(`(() => {
+      const { _stats, items, ...actor } = fromUuidSync("${actorUuid}").toObject();
+      return { ...actor, items: items.map(({ _stats, sort, ...i }) => i).sort((a, b) => a._id.localeCompare(b._id)) };
+    })()`) as Promise<any>;
+  const state = () =>
+    page.evaluate(`(() => {
+      const actor = fromUuidSync("${actorUuid}");
+      return {
+        level: actor.level, hp: actor.system.attributes.hp.value, max: actor.system.attributes.hp.max, str: actor.system.abilities.str.mod,
+        slots: Object.fromEntries(actor.itemTypes.feat.filter((f) => /-\\d+$/.test(f.system.location ?? "")).map((f) => [f.system.location, f.name])),
+        windows: Object.values(ui.windows).length + [...foundry.applications.instances.values()].filter((a) => /PickAThing|ChoiceSet/.test(a.constructor.name)).length,
+        warnings: document.querySelectorAll("#notifications .warning, #notifications .error").length,
+      };
+    })()`) as Promise<any>;
+
+  const start = await sheet();
+  const { warnings } = await state();
+  const open = await run("level_up", { actorUuid });
+  expect(open.needs.map((n: any) => n.choice)).toEqual(expect.arrayContaining(["Class feat", "Skill feat"]));
+  const offered = JSON.stringify(open.needs.find((n: any) => n.choice === "Class feat").options);
+  expect(offered).toContain("Aggressive Block");
+  expect(offered).not.toMatch(/Dedication|Reactive Shield Master/);
+  // Assurance asks for a skill, which has to come up before anything is saved.
+  const some = await run("level_up", { actorUuid, choices: { "Class feat": ["Wizard Dedication"], "Skill feat": ["Assurance"] } });
+  expect(some.needs).toContainEqual(expect.objectContaining({ choice: expect.stringMatching(/^Assurance: /) }));
+  expect(await sheet()).toEqual(start);
+  expect(await state()).toMatchObject({ level: 1, windows: 0, warnings });
+
+  const second = await levelUp(run, { actorUuid }, { "Class feat": ["Wizard Dedication"], "Skill feat": ["Assurance"] });
+  expect(second).toMatchObject({ saved: true, class: "Fighter", characterLevel: 2 });
+  expect(String(second.notes)).toMatch(/Wizard Dedication needs Intelligence \+2/);
+  const at2 = await state();
+  // A fighter's 10 hit points, without Constitution.
+  expect(at2).toMatchObject({ level: 2, windows: 0, slots: { "class-2": "Wizard Dedication", "skill-2": expect.stringContaining("Assurance (") } });
+  expect(second.hitPoints.after.max - second.hitPoints.before.max).toBe(10);
+  expect(at2.hp).toBe(second.hitPoints.before.value + 10);
+
+  const third = await levelUp(run, { actorUuid }, { "Skill increase": ["Stealth"], "General feat": ["Toughness"] });
+  expect(third.chosen).toMatchObject({ "Skill increase": [expect.stringContaining("Stealth")], "General feat": ["Toughness"] });
+  await levelUp(run, { actorUuid });
+  const before = await sheet();
+  const { str } = await state();
+
+  const fifth = await levelUp(run, { actorUuid }, { "Attribute boosts": ["Strength", "Dexterity", "Constitution", "Wisdom"] });
+  expect(Object.keys(fifth.chosen)).toEqual(expect.arrayContaining(["Attribute boosts", "Skill increase", "Ancestry feat"]));
+  expect(fifth.gained.map((i: any) => i.name).join()).toContain("Weapon Mastery");
+  expect(await state()).toMatchObject({ level: 5, windows: 0, warnings, slots: { "ancestry-5": expect.any(String), "general-3": "Toughness" } });
+  expect((await state()).str).toBeGreaterThan(str);
+
+  // Undo takes away the feats, the class features and the hit points.
+  await run("undo_last_change");
+  expect(await sheet()).toEqual(before);
 });

@@ -89,6 +89,8 @@ beforeEach(() => {
 test("search leaves out documents the user cannot see", async () => {
   const { results } = await call("search_documents", { documentName: "Actor" }) as any;
   expect(results.map((r: any) => r.name)).toEqual(["hero", "npc"]);
+  expect(await call("search_documents", { documentName: "Actor", query: "heros" })).toMatchObject({ total: 0, didYouMean: [{ name: "hero" }] });
+  expect(await call("search_documents", { documentName: "Actor", query: "vilain" })).toEqual({ total: 0, results: [] });
 });
 
 test("hidden documents, scenes and hidden packs read as missing", async () => {
@@ -102,6 +104,17 @@ test("secret blocks are stripped unless the user owns the document", async () =>
     data: { "system.bio": "<p>Known</p>" },
   });
   expect(await call("get_document", { uuid: "Actor.hero" })).toMatchObject({ data: { system: { bio: SECRET } } });
+});
+
+test("a long text or list can be read on from where it stopped, still without secrets", async () => {
+  const npc = docs.find((d) => d.id === "npc");
+  npc.source.system = { bio: `0123456789${SECRET}`, tags: ["a", "b", "c"] };
+  const from = async (path: string, offset: number) =>
+    ((await call("get_document", { uuid: "Actor.npc", paths: [path], offset })) as any).data[path];
+  const whole = await from("system.bio", 0);
+  expect(await from("system.bio", 4)).toBe(whole.slice(4));
+  expect(await from("system.tags", 2)).toEqual(["c"]);
+  await expect(call("get_document", { uuid: "Actor.npc", offset: 4 })).rejects.toThrow("exactly one path");
 });
 
 test("values the game works out are listed beside the saved ones, without leaking", async () => {
@@ -153,6 +166,55 @@ test("compendium items are copied onto the actor, all or nothing", async () => {
     call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword", "Actor.npc"] }),
   ).rejects.toThrow("Nothing was added");
   expect(hero.createEmbeddedDocuments).not.toHaveBeenCalled();
+});
+
+test("a D&D spell comes with the class it went to, or the ones to choose from", async () => {
+  const hero = docs.find((d) => d.id === "hero");
+  const add = async (system: object, ...classes: string[]) => {
+    hero.spellcastingClasses = Object.fromEntries(classes.map((c) => [c, { name: c.toUpperCase(), spellcasting: { type: c === "warlock" ? "pact" : "spell" } }]));
+    hero.createEmbeddedDocuments.mockResolvedValue([doc("Item", "bolt", 3, { type: "spell" }, { system })]);
+    const { added } = (await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.sword"] })) as any;
+    return added[0];
+  };
+  expect(await add({ classIdentifier: "wizard" }, "wizard", "cleric")).toMatchObject({ name: "bolt", class: "WIZARD" });
+  // The method decides which slots it takes, and the system only sets it along with a class it chose itself.
+  const unsure = await add({ classIdentifier: "", method: "spell" }, "wizard", "warlock");
+  expect(unsure.class).toBeNull();
+  expect(unsure.next).toMatch(/system\.sourceItem and system\.method.*class:wizard with spell, class:warlock with pact/);
+  expect((await add({ classIdentifier: "", method: "innate" }, "wizard", "warlock")).next).not.toContain("method");
+  // Without a class that casts, or with a feat's own spell, there is nothing to say.
+  const plain = { uuid: "Item.bolt", name: "bolt", type: "spell" };
+  expect(await add({})).toEqual(plain);
+  expect(await add({ classIdentifier: "", sourceItem: "feat:magic-initiate" }, "wizard")).toEqual(plain);
+});
+
+test("a Pathfinder spell goes into the spellcasting entry it fits, or comes with the ones to choose from", async () => {
+  const hero = docs.find((d) => d.id === "hero");
+  const learn = async (spell: { traditions?: string[]; isFocusSpell?: boolean; isRitual?: boolean; at?: string }, ...entries: [id: string, tradition: string, focus?: boolean][]) => {
+    hero.itemTypes = { spellcastingEntry: entries.map(([id, tradition, isFocusPool = false]) => ({ id, name: id.toUpperCase(), tradition, isFocusPool })) };
+    const { traditions = [], at = null, ...kind } = spell;
+    docs.push(doc("Item", "spell", 2, { type: "spell", system: { location: { value: at, signature: true } } }, { traditions: new Set(traditions), ...kind }));
+    hero.createEmbeddedDocuments.mockImplementation(async (_n: string, data: any[]) => data.map((d) => doc("Item", "new", 3, d, { system: d.system, ...kind })));
+    const { added } = (await call("add_from_compendium", { actorUuid: "Actor.hero", sourceUuids: ["Item.spell"] })) as any;
+    docs.pop();
+    const [sent] = hero.createEmbeddedDocuments.mock.lastCall[1];
+    return { at: sent.system.location, entry: added[0].entry, next: added[0].next };
+  };
+  const both: [string, string][] = [["arc", "arcane"], ["div", "divine"]];
+  expect(await learn({ traditions: ["divine", "primal"] }, ...both, ["pool", "divine", true])).toEqual({ at: { value: "div", signature: true }, entry: "DIV" });
+  expect(await learn({ isFocusSpell: true }, ...both, ["pool", "divine", true])).toMatchObject({ at: { value: "pool" }, entry: "POOL" });
+  // A place it already has on this character stays; one on another character means nothing here.
+  expect(await learn({ traditions: ["divine"], at: "arc" }, ...both)).toMatchObject({ at: { value: "arc" }, entry: "ARC" });
+  expect(await learn({ traditions: ["divine"], at: "gone" }, ...both)).toMatchObject({ at: { value: "div" } });
+
+  const unsure = await learn({ traditions: ["arcane", "divine"] }, ...both, ["pool", "divine", true]);
+  expect(unsure).toMatchObject({ at: { value: null }, entry: null, next: expect.stringMatching(/system\.location\.value.*arc \(ARC, arcane\), div \(DIV, divine\)\.$/) });
+  // Some classes and deities grant spells from outside their tradition, so that is for the player to say.
+  expect(await learn({ traditions: ["primal"] }, ...both)).toMatchObject({ entry: null, next: expect.stringContaining("arc (ARC, arcane)") });
+  expect(await learn({ isFocusSpell: true }, ...both)).toMatchObject({ entry: null, next: expect.stringMatching(/no spellcasting entry for focus spells.*create_document/) });
+  expect(await learn({ traditions: ["arcane"] })).toMatchObject({ entry: null, next: expect.stringMatching(/no spellcasting entry.*create_document/) });
+  // The sheet lists rituals by themselves.
+  expect(await learn({ isRitual: true }, ...both)).toEqual({ at: { value: null, signature: true } });
 });
 
 test("describe_type lists subtypes, then defaults", async () => {

@@ -7,6 +7,8 @@ Ask in your own words. These are starting points.
 - *"Show me my character and tell me what is missing."*
 - *"Which Novice edges suit a getaway driver? Compare their requirements with my stats."*
 - *"Find anything in the compendiums that mentions vehicles, and add the best two."*
+- *"Add Fire Bolt and Mage Armor to my sheet."* In D&D 5e and Pathfinder 2e each spell goes under the class or spellcasting entry it
+  fits. If more than one could take it, Claude has to choose, so say which you want.
 - *"Rewrite my biography so it explains the scar."*
 
 ## Look up rules
@@ -20,7 +22,10 @@ Ask in your own words. These are starting points.
 - *"Apply that damage to the guard."* Claude works out Shaken and wounds from the guard's toughness. If a character with a benny
   would be wounded, it asks whether to soak first.
 - *"Which outlaw is closest to me, and who is already hurt?"*
+- *"I cast bolt at the guard."* Claude rolls the arcane skill and takes the power points off your sheet, or one if the power
+  fails. Say so if you add power modifiers or more targets, because those cost extra. (Savage Worlds)
 - *"Reload my pistol."* (Savage Worlds, with ammo management on)
+- *"I drink my healing potion."* Claude takes it off your sheet and announces it in chat. In Savage Worlds its text says what it does.
 - *"I'm prone."*
 - *"Whose turn is it?"*
 - *"Say in character that we should leave."*
@@ -40,8 +45,24 @@ To reroll with a benny, click the reroll button on the chat card.
 - *"Cast Fireball with a 4th-level slot, roll a save for each goblin, and apply half to those who make it."*
 - *"Cast Bless on Mara and Aldous."*
 - *"Chromatic Orb at the ogre, cold damage."*
+- *"I drink my healing potion."*
 - *"Make a Stealth check against DC 15."*
 - *"Roll my death save."*
+
+In D&D, Claude can also take levels for you, in one class or several:
+
+- *"Level up my fighter. Ask me about anything I have to choose."*
+- *"Take my first level of rogue."*
+- *"Make me a level 1 wizard, and pick what suits a scholar."*
+
+You get the average hit points unless you ask to roll. Nothing is saved until every choice is made, and *"undo that"* takes the
+level back. Choose new spells afterwards, and swap earlier picks on the sheet. Claude tells you if your ability scores are too low
+for a second class, but the game allows it.
+
+In Pathfinder, *"level up my fighter"* works too, once the character has an ancestry, background and class. Claude goes through
+the feats, skill increase and attribute boosts the level gives, and lists the feats you qualify for. To multiclass, ask for the
+other class's dedication feat. Some prerequisites only a person can judge, so Claude tells you about those. New spells and spell
+slots are up to you afterwards.
 
 You can apply damage only to creatures you own, so as a player, leave that to the GM. The game counts resistances and temporary
 hit points. A few things are left to you:
@@ -49,6 +70,7 @@ hit points. A few things are left to you:
 - Casting uses up the slot, focus points or daily use, and in D&D starts concentration. Spell areas and summoned creatures aren't
   placed on the map.
 - In Pathfinder, a spell effect that asks you to choose something has to be dragged from the chat card onto the token.
+- Scrolls, wands and other items that hold a spell are used from the sheet.
 - D&D doesn't count conditions, range or cover by itself, so tell Claude when you have advantage or a penalty.
 - In Pathfinder, say if it's your second or third attack this turn. Characters at 0 hit points aren't marked as dying until you ask.
 
@@ -172,7 +194,7 @@ or service keys stay hidden, and complex ones are left for you.
 
 | Can be undone | Cannot |
 | --- | --- |
-| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage, users and their colours and characters, macro bars, playlists, module choices | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders and users, uploaded files, what was played or shown to players |
+| Edits, new and deleted documents, new or imported scenes, placed tokens, items added from compendiums, journal writing, settings, wounds, hit points and conditions from applied damage, used-up potions and other items, users and their colours and characters, macro bars, playlists, module choices | Chat, rolls, ammunition, bennies, statuses set by hand, token moves, combat turns, deleted folders and users, uploaded files, what was played or shown to players |
 
 Claude remembers the last 50 changes until the tab reloads. If someone has changed the same thing since, it asks before
 overwriting their work. A player who may not create a kind of document cannot get one back after deleting it.

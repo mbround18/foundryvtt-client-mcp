@@ -100,7 +100,7 @@ test("tools follow what the user may do, also when that changes", async () => {
   env.game.user = Object.assign(env.game.users[1], { isGM: false, can: (what: string) => may.has(what) });
   env.CONFIG = { ...env.CONFIG, Scene: { documentClass: { canUserCreate: () => false } } };
   env.Hooks = { on: (name: string, fn: () => void) => (hooks.set(name, fn), name), off: (name: string) => hooks.delete(name) };
-  expect(listFeatures(env)).toEqual(["savage-worlds"]);
+  expect(listFeatures(env)).toEqual(["savage-worlds", "use-items"]);
 
   const changed = vi.fn();
   const watch = new AbortController();
@@ -112,7 +112,7 @@ test("tools follow what the user may do, also when that changes", async () => {
   may.add("FILES_BROWSE").add("TOKEN_CREATE");
   hooks.get("updateSetting")!();
   await settle();
-  expect(changed.mock.calls).toEqual([[["savage-worlds", "place-tokens", "browse-files"]]]);
+  expect(changed.mock.calls).toEqual([[["savage-worlds", "use-items", "place-tokens", "browse-files"]]]);
   watch.abort();
   expect(hooks.size).toBe(0);
 });

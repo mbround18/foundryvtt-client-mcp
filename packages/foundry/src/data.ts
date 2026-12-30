@@ -1,3 +1,5 @@
+import { wordsOf } from "./search.ts";
+
 type Obj = Record<string, unknown>;
 
 export const isPlainObject = (v: unknown): v is Obj =>
@@ -68,19 +70,29 @@ export function matchesPartly(value: unknown, wanted: unknown): boolean {
   return value === wanted;
 }
 
-/** The words around the first mention of `query`. Systems keep descriptions as a string or as `{ value }`. */
-export function excerpt(description: unknown, query: string): string | undefined {
+/** A description as plain text. Systems keep them as a string or as `{ value }`. */
+export function descriptionText(description: unknown): string {
   const html = isPlainObject(description) ? description.value : description;
-  if (typeof html !== "string" || !query) return undefined;
-  const text = htmlToText(
+  if (typeof html !== "string") return "";
+  return htmlToText(
     html
       .replace(/@\w+\[[^\]]*\]\{([^}]*)\}/g, "$1") // @UUID[...]{Name}
       .replace(/&(?:amp;)?reference\[([^\]\s]*)[^\]]*\]/gi, "$1") // &Reference[prone apply=false]
       .replace(/@Embed\[[^\]]*\]|\[\[lookup [^\]]*\]\]/gi, "")
       .replace(/<\/(p|h\d|li|td|div)>/g, "$& "),
   );
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
+}
+
+export const shorten = (text: string, length: number) => (text.length > length ? `${text.slice(0, length)}…` : text);
+
+/** The words around the first mention of `query`, or of its first word where all of its words are mentioned apart. */
+export function excerpt(text: string, query: string): string | undefined {
+  const words = wordsOf(query);
+  if (!words.length) return undefined;
+  const lower = text.toLowerCase();
+  let at = lower.indexOf(query.toLowerCase());
+  if (at < 0 && words.every((w) => lower.includes(w))) at = lower.indexOf(words[0]!);
   if (at < 0) return undefined;
-  const [from, to] = [Math.max(at - 80, 0), at + query.length + 120];
-  return `${from ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
+  const from = Math.max(at - 80, 0);
+  return `${from ? "…" : ""}${shorten(text.slice(from), at - from + query.length + 120)}`;
 }

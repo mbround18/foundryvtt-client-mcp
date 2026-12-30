@@ -11,6 +11,23 @@ const harmless = (activity: any) =>
   ["attack", "save"].includes(activity.type) && !activity.damage?.parts?.length && !activity.item?.system.offersBaseDamage;
 const NO_DIALOG = { configure: false };
 
+/** The class a new spell was filed under. The system chooses it, unless several of the character's classes could have it. Only D&D actors have `spellcastingClasses`. */
+export function spellClass(actor: any, { type, system }: any) {
+  const classes: Record<string, { name: string; spellcasting?: { type?: string } }> = actor.spellcastingClasses ?? {};
+  const options = Object.keys(classes);
+  if (type !== "spell" || !options.length) return {};
+  const found = classes[system.classIdentifier];
+  if (found) return { class: found.name };
+  // Filed under something else, such as a feat or a species.
+  if (system.sourceItem) return {};
+  // Innate spells and ones cast at will stay so. For others the method decides which slots they take.
+  if (["innate", "atwill"].includes(system.method)) {
+    return { class: null, next: `Set system.sourceItem to the class it belongs to: ${options.map((c) => `class:${c}`).join(", ")}.` };
+  }
+  const pairs = options.map((c) => `class:${c} with ${classes[c]!.spellcasting?.type ?? "spell"}`);
+  return { class: null, next: `Set system.sourceItem and system.method to those of the class it belongs to: ${pairs.join(", ")}.` };
+}
+
 /** D&D Fifth Edition, by way of the dnd5e system's own rolls. */
 export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
   const { abilities, skills, tools } = CONFIG.DND5E as { abilities: Labelled; skills: Labelled; tools: Labelled };
@@ -233,6 +250,41 @@ export function dnd5e({ game, CONFIG }: FoundryEnv): D20Rules {
           slotsLeft: slot && actor.system.spells[slot.key].value,
           concentrating: message.system.concentration ? true : undefined,
           ended: ended.filter((e) => !actor.effects.get(e.id)).map((e) => e.name).join(", ") || undefined,
+        },
+      };
+    },
+
+    async use(actor, { item: name, usage }) {
+      const otherwise = "can't be used this way. Use roll_attack for a weapon and cast_spell for a spell.";
+      const { item, activity, activities } = pick(actor, name, usage, (a) => !["spell", "weapon"].includes(a.item?.type), otherwise);
+      if (["cast", "summon", "transform", "enchant"].includes(activity.type)) {
+        throw new Error(`${item.name} asks for more on screen. Ask the user to use it from the sheet. Nothing was used.`);
+      }
+      const { quantity, uses } = item.system;
+      const takesUse = [...(activity.consumption?.targets ?? [])].some((t: any) => t.type === "itemUses" && !t.target);
+      if (quantity === 0 || (takesUse && uses?.max && uses.value < 1)) throw new Error(`${actor.name} has no use of ${item.name} left. Nothing was used.`);
+
+      const message = { rollMode: "public" };
+      const result = mustRoll<any>(await activity.use({ create: false, subsequentActions: false }, NO_DIALOG, message));
+      const facts = { savingThrow: saveOf(activity), otherUsages: activities.length > 1 ? activities.filter((a) => a !== activity).map((a) => a.name) : undefined };
+      const used = { item, message: result.message, facts };
+      // The last one is gone from the sheet by now, so roll_attack_damage would not find it.
+      if (!["heal", "damage", "save"].includes(activity.type) || harmless(activity)) return used;
+      const notRolled = (why: string) => ({ ...used, facts: { ...facts, notRolled: `It was used, but ${why}. Don't use another.` } });
+      let rolls: any[] | undefined;
+      try {
+        rolls = await activity.rollDamage({}, NO_DIALOG, message);
+      } catch (error) {
+        return notRolled(`its roll failed: ${(error as Error).message}`);
+      }
+      if (!rolls?.length) return notRolled("a module or setting stopped its roll");
+      return {
+        ...used,
+        rolled: {
+          dice: rolls.map((r) => r.result).join(" + "),
+          total: rolls.reduce((sum, r) => sum + r.total, 0),
+          parts: rolls.map((r) => ({ type: r.options.type, total: r.total })),
+          message: rolls[0].parent,
         },
       };
     },

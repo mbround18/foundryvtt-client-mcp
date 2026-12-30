@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { beforeEach, expect, test, vi } from "vitest";
 import { tools, type ToolName } from "@foundryvtt-client-mcp/contract";
 import { listFeatures, runTool, type History } from "./index.ts";
@@ -46,7 +47,7 @@ beforeEach(() => {
 });
 
 test("the tools are offered in D&D 5e and Pathfinder 2e only", async () => {
-  for (const [id, features] of [["dnd5e", ["d20-rules"]], ["pf2e", ["d20-rules"]], ["swade", ["savage-worlds"]]] as const) {
+  for (const [id, features] of [["dnd5e", ["d20-rules", "use-items", "level-up"]], ["pf2e", ["d20-rules", "use-items", "level-up"]], ["swade", ["savage-worlds", "use-items"]]] as const) {
     env.game.system = { id, title: id };
     expect(listFeatures(env)).toEqual(features);
   }
@@ -177,4 +178,84 @@ test("a spell without the roll asked for says so, and gives its save", async () 
   expect(await call("roll_attack_damage", { actorUuid: "Actor.a", attack: "Orb" })).toMatchObject({ savingThrow: { dc: 15, abilities: ["wis"] } });
   cast.type = "utility";
   await expect(call("roll_attack_damage", { actorUuid: "Actor.a", attack: "Orb" })).rejects.toThrow("Orb rolls no damage or healing");
+});
+
+/** The last of the hero's potions. Using it takes it off the sheet, as the systems do. */
+function potion(system: object) {
+  const item: any = { id: "p", uuid: "Actor.a.Item.p", name: "Potion", type: "consumable", system: { quantity: 1, description: { value: "<p>Heals.</p>" }, ...system } };
+  item.gone = () => (actor.items = Object.assign([], { get: () => undefined }));
+  actor.items = Object.assign([item], { get: () => item });
+  actor.itemTypes = { consumable: [item] };
+  return item;
+}
+
+test("drinking the last D&D potion rolls its healing, though it is off the sheet by then", async () => {
+  dnd5e();
+  const item = potion({ identified: true, uses: { max: 1, value: 1 } });
+  const drink: any = { id: "d", type: "heal", name: "Drink", item, consumption: { targets: [{ type: "itemUses", target: "" }] } };
+  drink.use = vi.fn(async () => (item.gone(), { message }));
+  drink.rollDamage = vi.fn(async () => (expect(drink.use).toHaveBeenCalled(), [{ total: 7, result: "5 + 2", options: { type: "healing" }, parent: { uuid: "ChatMessage.r" } }]));
+  item.system.activities = [drink];
+  const args = { actorUuid: "Actor.a", item: "potion" };
+  expect(await call("use_item", args)).toMatchObject({
+    used: "Potion", left: { quantity: 0 }, description: "Heals.", rolled: { total: 7, messageUuid: "ChatMessage.r" }, messageUuid: "ChatMessage.m",
+  });
+  await expect(call("use_item", args)).rejects.toThrow('no such "potion"');
+  actor.items = Object.assign([item], { get: () => item });
+  drink.rollDamage.mockResolvedValueOnce(null);
+  expect(await call("use_item", args)).toMatchObject({ used: "Potion", notRolled: expect.stringContaining("Don't use another") });
+  actor.items = Object.assign([item], { get: () => item });
+  drink.rollDamage.mockRejectedValueOnce(new Error("Unresolved term"));
+  expect(await call("use_item", args)).toMatchObject({ used: "Potion", notRolled: expect.stringMatching(/Unresolved term.*Don't use another/) });
+
+  actor.items = [item];
+  item.system.uses.value = 0;
+  await expect(call("use_item", args)).rejects.toThrow("Nothing was used");
+  item.system.uses.value = 1;
+  drink.type = "summon";
+  await expect(call("use_item", args)).rejects.toThrow("from the sheet");
+  expect(drink.use).toHaveBeenCalledTimes(3);
+});
+
+test("an unidentified item is used without telling what it is", async () => {
+  dnd5e();
+  const item = potion({ identified: false });
+  item.system.activities = [{ id: "d", type: "utility", name: "Drink", item, use: async () => ({ message }) }];
+  message.getAssociatedActivity = () => ({ type: "utility", getApplicableEffects: async () => [{ name: "Poisoned" }] });
+  const used = await call("use_item", { actorUuid: "Actor.a", item: "p" });
+  expect(used).toMatchObject({ used: "Potion" });
+  expect(used).not.toHaveProperty("description");
+  expect(used).not.toHaveProperty("effects");
+});
+
+test("Pathfinder's own chat message is waited for, and items holding a spell are left to the user", async () => {
+  env.game.system = { id: "pf2e", title: "Pathfinder" };
+  env.game.user.id = "me";
+  const hooks: Record<string, any> = {};
+  env.Hooks.on = (name: string, listener: any) => (hooks[name] = listener);
+  const item = potion({ uses: { max: 1, value: 1 } });
+  Object.assign(message, { applyMode: vi.fn(), flags: { pf2e: { origin: { uuid: item.uuid } } }, rolls: [{ total: 6, result: "6", instances: [{ type: "healing", total: 6 }] }] });
+  item.consume = vi.fn(async () => {
+    item.gone();
+    setTimeout(() => (hooks.preCreateChatMessage(message), hooks.createChatMessage(message, {}, "me")), 20);
+  });
+  const args = { actorUuid: "Actor.a", item: "Potion" };
+  expect(await call("use_item", args)).toMatchObject({ rolled: { total: 6, messageUuid: "ChatMessage.m" }, left: { quantity: 0 } });
+  item.system.spell = {};
+  await expect(call("use_item", args)).rejects.toThrow("holds a spell");
+  item.system = { quantity: 0 };
+  await expect(call("use_item", args)).rejects.toThrow("no Potion left");
+  expect(item.consume).toHaveBeenCalledTimes(1);
+});
+
+test("Savage Worlds says so when it used nothing up", async () => {
+  env.game.system = { id: "swade", title: "Savage Worlds" };
+  const item = potion({ quantity: 2, description: "<p>Heals a wound.</p>", charges: { default: { value: 1, max: 1 } } });
+  item.consume = vi.fn(async () => void item.system.quantity--);
+  const args = { actorUuid: "Actor.a", item: "Potion" };
+  expect(await call("use_item", args)).toMatchObject({ used: "Potion", left: { quantity: 1, uses: 1 }, description: "Heals a wound." });
+  item.consume = async () => {};
+  await expect(call("use_item", args)).rejects.toThrow("did not use up");
+  env.game.system = { id: "dsa5", title: "The Dark Eye" };
+  await expect(call("use_item", args)).rejects.toThrow("The Dark Eye");
 });

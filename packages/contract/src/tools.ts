@@ -3,6 +3,7 @@ import type { MapFile } from "./map-file.ts";
 import type { MediaFile } from "./media-file.ts";
 
 const uuid = z.string().describe('Foundry UUID, e.g. "Actor.abc123" or "Actor.abc123.Item.def456"');
+const offset = z.number().int().min(0).default(0).describe("For the next page, the nextOffset of the last one");
 const visibility = z.enum(["public", "gm", "blind", "self"]).default("public");
 const rollOptions = {
   modifiers: z
@@ -43,6 +44,8 @@ export type Feature =
   | "map-import"
   | "d20-rules"
   | "savage-worlds"
+  | "use-items"
+  | "level-up"
   | "game-master"
   | "create-scenes"
   | "place-tokens"
@@ -72,11 +75,18 @@ export const tools = {
       "Find actors, items, journals, roll tables, macros, scenes, playlists or folders in the world that the user can see. Returns UUIDs for the other tools.",
     input: z.object({
       documentName: z.enum(["Actor", "Item", "JournalEntry", "RollTable", "Macro", "Scene", "Playlist", "Folder"]),
-      query: z.string().default("").describe("Case-insensitive part of the name; empty lists everything"),
+      query: z.string().default("").describe("Words from the name, in any order; empty lists everything"),
       type: z.string().optional().describe('Subtype, e.g. "character" or "edge"'),
       ownedOnly: z.boolean().default(false),
+      offset,
       limit: z.number().int().min(1).max(200).default(50),
     }),
+    annotations: read,
+  },
+  get_character: {
+    description:
+      "Read a character's or creature's sheet at a glance, with the numbers that count in play: health, statuses, defences, skills, attacks, spells and slots, gear. Use this before get_document, which has the raw data for edits. In Savage Worlds, D&D 5e and Pathfinder 2e; other systems get a list of what is on the sheet.",
+    input: z.object({ actorUuid: uuid.optional().describe("Leave out for the user's own character; for a token, its actorUuid from list_tokens") }),
     annotations: read,
   },
   get_document: {
@@ -86,6 +96,7 @@ export const tools = {
       uuid,
       paths: z.array(z.string()).optional().describe('Dot paths to return, e.g. ["system.attributes", "name"]'),
       expand: z.array(z.string()).default([]).describe('Embedded collections to return in full, e.g. ["items"] or ["pages"]'),
+      offset: offset.describe("With one path to a long text or list: where to start, to go on from where an answer was cut short"),
     }),
     annotations: read,
   },
@@ -137,9 +148,12 @@ export const tools = {
   },
   search_compendiums: {
     description:
-      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches names; set inText to match descriptions and rules text too. Read a hit with get_document.",
+      "Search visible compendium packs for edges, hindrances, gear, powers or rules. Matches the words of a name in any order, best match first; set inText to match descriptions and rules text too. When nothing matches, `didYouMean` lists similar names. Look up several things in one call with a list of names. D&D entries can exist for both the 2014 and 2024 rules, which `rules` tells apart. Read a hit with get_document.",
     input: z.object({
-      query: z.string().default(""),
+      query: z
+        .union([z.string(), z.array(z.string().min(1)).min(1).max(20)])
+        .default("")
+        .describe('One name, or a list such as ["Fire Bolt", "Mage Armor"], answered one by one in `searches`'),
       documentName: z.string().default("Item"),
       type: z.string().optional().describe('Subtype, e.g. "edge", "skill", "weapon"'),
       pack: z.string().optional().describe("Limit to one pack id from list_compendiums"),
@@ -150,12 +164,14 @@ export const tools = {
           'Field filters by dot path; a list matches if any entry does. SWADE Novice edges: {"system.requirements": {"type": "rank", "value": 0}} (1 Seasoned, 2 Veteran, 3 Heroic, 4 Legendary)',
         ),
       fields: z.array(z.string()).default([]).describe('Fields to return with each hit, e.g. ["system.requirements"], to compare many at once'),
-      limit: z.number().int().min(1).max(200).default(50),
+      offset,
+      limit: z.number().int().min(1).max(200).optional().describe("Default 50, or 10 for each of several names"),
     }),
     annotations: read,
   },
   add_from_compendium: {
-    description: "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character.",
+    description:
+      "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character. A spell goes under the class or spellcasting entry it fits; if that isn't clear, the answer lists the choices, so there is no need to look beforehand. In D&D 5e, take a class with level_up instead, which also gives what its level brings.",
     input: z.object({ actorUuid: uuid, sourceUuids: z.array(uuid).min(1).max(50) }),
     annotations: add,
   },
@@ -201,11 +217,13 @@ export const tools = {
   },
   roll_trait: {
     description:
-      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon also range, cover and its target's modifiers, using the marked target (see target_tokens). Uses ammunition if the game tracks it. Never reroll without the user asking.",
+      "Savage Worlds only: roll a skill or attribute from the character sheet into chat, visible to the table. The game adds wounds, statuses, encumbrance and gear itself, and for a weapon or power also range, cover and its target's modifiers, using the marked target (see target_tokens). Uses ammunition if the game tracks it, and takes a power's points off the sheet. Never reroll without the user asking.",
     input: z.object({
       actorUuid: uuid,
-      trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the weapon\'s skill'),
+      trait: z.string().optional().describe('Skill or attribute, e.g. "Notice" or "Vigor". Defaults to the skill of the weapon or power'),
       weaponUuid: uuid.optional().describe("Attack with this weapon"),
+      powerUuid: uuid.optional().describe("Cast this power. If it does not name its skill, give the arcane skill as `trait`"),
+      powerPoints: z.number().int().min(0).optional().describe("All the points the casting costs, with modifiers and extra recipients. Defaults to the power's own cost"),
       unskilled: z.boolean().default(false).describe("Try a skill the character lacks, at d4-2"),
       ...rollOptions,
     }),
@@ -294,12 +312,45 @@ export const tools = {
     annotations: overwrite,
     feature: "d20-rules",
   },
+  use_item: {
+    description:
+      "Savage Worlds, D&D 5e and Pathfinder 2e only: use a potion or other consumable from the sheet, or in D&D any item with uses, announced in chat. Takes one use or one of the stack, and rolls the healing or damage it has. Nobody is healed or hurt yet: follow with apply_rolled_damage on whoever drank it or was hit, apply_spell_effect if it lists effects, or do what its description says. For weapons use roll_attack; for something thrown that needs an attack roll, roll that and its damage first. Only when the user asks.",
+    input: z.object({
+      actorUuid: uuid.describe("Who has the item"),
+      item: z.string().describe("Name or id of the item on their sheet"),
+      usage: z.string().optional().describe("D&D: which way to use it, if it has several"),
+    }),
+    annotations: overwrite,
+    feature: "use-items",
+  },
+  level_up: {
+    description:
+      "D&D 5e and Pathfinder 2e only: raise a character by one level, by the game's own rules, with its hit points, features, feats and other choices. In D&D that is in a class they have or a new one, be it their first or a multiclass. In Pathfinder, a character needs a class first, and multiclasses with a dedication feat. Call it straight away with what you know: if something has to be chosen, such as a subclass, nothing changes and the answer lists every open choice with its options. Then call again with `choices`. Choose only what the user left to you, and ask them about the rest.",
+    input: z.object({
+      actorUuid: uuid,
+      class: z
+        .string()
+        .optional()
+        .describe('Name of a class on the sheet, or in D&D of a new one to take, or its compendium UUID. Leave out for a character with one class'),
+      hitPoints: z
+        .enum(["average", "roll"])
+        .optional()
+        .describe('D&D only. Defaults to the average. "roll" is visible to the table. A character\'s very first level always gives the maximum'),
+      choices: z
+        .record(z.string(), z.array(z.string()))
+        .default({})
+        .describe('By the names the answer gave, e.g. {"Fighter: Subclass": ["Champion"], "Fighter: Ability Score Improvement": ["Strength", "Strength"]} or {"Class feat": ["Sudden Charge"]}. Options go by name or UUID'),
+    }),
+    annotations: overwrite,
+    feature: "level-up",
+    timeoutMs: 60_000,
+  },
   apply_spell_effect: {
     description:
-      "D&D 5e and Pathfinder 2e only: put a cast spell's effect, such as Bless, on a creature. If the spell allows a save, only on those who failed it. Call once per target, only for actors the user owns.",
+      "D&D 5e and Pathfinder 2e only: put the effect of a cast spell or used item, such as Bless, on a creature. If the spell allows a save, only on those who failed it. Call once per target, only for actors the user owns.",
     input: z.object({
       targetUuid: uuid.describe("The token affected, or its actor"),
-      messageUuid: uuid.describe("messageUuid from cast_spell"),
+      messageUuid: uuid.describe("messageUuid from cast_spell or use_item"),
       effect: z.string().optional().describe("Which one, if cast_spell listed several"),
     }),
     annotations: overwrite,

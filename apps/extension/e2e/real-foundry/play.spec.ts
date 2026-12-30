@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
 import { expect, joinGame, test, type Run } from "./game.ts";
 
 const create = (run: Run, documentName: string, data: object, parentUuid?: string) =>
@@ -103,6 +104,100 @@ test("a fight runs from set-up to the second round", async ({ run }) => {
   await run("advance_combat", { action: "end" });
 });
 
+/** Every die shows its middle: no aces, and no critical failure at random. */
+const evenDice = (page: Page) => page.evaluate("void (CONFIG.Dice.randomUniform = () => 0.5)");
+
+test("powers cost points, hit with a raise, and can be cast without points", async ({ page, run }) => {
+  await evenDice(page);
+  const { uuid: mage } = await create(run, "Actor", {
+    name: "Mage", type: "character",
+    system: { attributes: { smarts: { die: { sides: 12 } } }, powerPoints: { general: { value: 10, max: 10 } } },
+  });
+  for (const [query, type] of [["Spellcasting", "skill"], ["Bolt", "power"]]) {
+    const { results } = await run("search_compendiums", { query, type });
+    await run("add_from_compendium", { actorUuid: mage, sourceUuids: [results.find((r: any) => r.name === query).uuid] });
+  }
+  const bolt = (await page.evaluate(`fromUuidSync("${mage}").items.getName("Bolt").uuid`)) as string;
+  const points = () => page.evaluate(`fromUuidSync("${mage}").system.powerPoints.general.value`);
+  const cast = (args: object = {}) => run("roll_trait", { actorUuid: mage, powerUuid: bolt, trait: "Spellcasting", ...args });
+
+  const hit = await cast({ powerPoints: 3, modifiers: [{ label: "Sure", value: 20 }] });
+  expect(hit).toMatchObject({ rolled: "Spellcasting: Bolt", againstTarget4: expect.stringContaining("raise"), powerPoints: { spent: 3, left: 7 } });
+  expect(await points()).toBe(7);
+  await run("undo_last_change");
+  expect(await points()).toBe(10);
+  const missed = await cast({ powerPoints: 3, modifiers: [{ label: "Hopeless", value: -200 }] });
+  expect(missed).toMatchObject({ againstTarget4: expect.stringContaining("failure"), powerPoints: { spent: 1, left: 9 } });
+  await expect(cast({ powerPoints: 10 })).rejects.toThrow(/has 9/);
+
+  await run("update_document", { uuid: bolt, changes: { "system.damage": "2d6" } });
+  expect((await run("roll_damage", { itemUuid: bolt, raise: true })).total).toBeGreaterThanOrEqual(3);
+
+  await run("update_setting", { id: "swade.noPowerPoints", value: true });
+  const free = await cast({ powerPoints: 3 });
+  expect(free.modifiers).toContainEqual({ label: "Bolt", value: -2 });
+  expect(await points()).toBe(9);
+  await run("update_setting", { id: "swade.noPowerPoints", value: false });
+});
+
+test("a melee hit adds Strength, and a raise adds a die", async ({ page, run }) => {
+  await evenDice(page);
+  const { actor: hero } = await gunslinger(run, "Fencer");
+  const { results } = await run("search_compendiums", { query: "Fighting", type: "skill" });
+  await run("add_from_compendium", { actorUuid: hero, sourceUuids: [results.find((r: any) => r.name === "Fighting").uuid] });
+  await run("update_document", { uuid: hero, changes: { "system.attributes.strength.die.sides": 10 } });
+  const { uuid: sword } = await create(run, "Item", {
+    name: "Sword", type: "weapon",
+    system: { damage: "@str+1d8", ap: 1, rangeType: 0, equipStatus: 4, actions: { trait: "Fighting" } },
+  }, hero);
+  expect(await run("roll_trait", { actorUuid: hero, weaponUuid: sword })).toMatchObject({ rolled: "Fighting: Sword" });
+  // Half of d10 Strength and of the sword's d8, then half of the raise's d6.
+  expect(await run("roll_damage", { itemUuid: sword })).toMatchObject({ dice: "5 + 4", total: 9, ap: 1 });
+  expect(await run("roll_damage", { itemUuid: sword, raise: true })).toMatchObject({ total: 12 });
+});
+
+test("a hero is hurt, shakes it off, rerolls with a benny and goes down", async ({ page, run }) => {
+  await evenDice(page);
+  const { actor: hero } = await gunslinger(run, "Hurt");
+  const sheet = () => page.evaluate(`(({ system, statuses, bennies }) => ({ wounds: system.wounds.value, statuses: [...statuses].sort(), bennies }))(fromUuidSync("${hero}"))`) as Promise<any>;
+  await run("update_document", { uuid: hero, changes: { "system.bennies.value": 3 } });
+  const { calculated } = await run("get_document", { uuid: hero, paths: ["system.stats.toughness"] });
+  const toughness = calculated["system.stats.toughness.value"];
+  const hurt = (over: number) => run("apply_damage", { targetUuid: hero, damage: toughness + over, soak: "no" });
+
+  // Shaken twice is a wound, and undo leaves the first one standing.
+  expect(await hurt(0)).toMatchObject({ woundsTaken: 0, statuses: ["shaken"] });
+  expect(await hurt(0)).toMatchObject({ woundsTaken: 1 });
+  await run("undo_last_change");
+  expect(await sheet()).toMatchObject({ wounds: 0, statuses: ["shaken"] });
+  await run("roll_trait", { actorUuid: hero, trait: "Spirit" });
+  await run("set_status", { actorUuid: hero, status: "shaken", active: false });
+  expect((await sheet()).statuses).toEqual([]);
+
+  // Wounds and Fatigue count against every roll without being asked for.
+  expect(await hurt(8)).toMatchObject({ woundsTaken: 2, wounds: { value: 2 } });
+  await run("update_document", { uuid: hero, changes: { "system.fatigue.value": 1 } });
+  const { modifiers } = await run("roll_trait", { actorUuid: hero, trait: "Shooting", modifiers: [{ label: "Aim", value: 2 }] });
+  const sum = modifiers.reduce((total: number, m: any) => total + Number(m.value), 0);
+  expect(sum).toBe(2 - 2 - 1);
+
+  // The reroll button on the card of a roll made here works as on the system's own.
+  await page.evaluate(`document.querySelector('[data-message-id="' + game.messages.contents.at(-1).id + '"] button.benny-reroll:not([data-gm-benny])').click()`);
+  await expect.poll(async () => (await sheet()).bennies, { timeout: 10_000 }).toBe(2);
+  // The reroll keeps the same penalties.
+  await expect.poll(() => page.evaluate("game.messages.contents.at(-1).rolls[0]?.rerollMode")).toBe("benny");
+  const again = (await page.evaluate("game.messages.contents.at(-1).rolls[0].modifiers.map((m) => [m.label, Number(m.value), !!m.ignore])")) as any[];
+  expect(again.filter(([, , ignored]) => !ignored).reduce((total, [, value]) => total + value, 0)).toBe(sum);
+  expect(await run("spend_benny", { actorUuid: hero })).toEqual({ spent: 1, left: 1 });
+
+  const before = await sheet();
+  const down = await hurt(8);
+  expect(down).toMatchObject({ outOfFight: true, wounds: { value: 3, max: 3 }, next: [expect.stringContaining("Incapacitated")] });
+  expect((await sheet()).statuses).toContain("incapacitated");
+  await run("undo_last_change");
+  expect(await sheet()).toEqual(before);
+});
+
 test("reloading uses up spare ammunition, and waits while a magazine is chosen", async ({ page, run }) => {
   for (const id of ["swade.ammoManagement", "swade.ammoFromInventory"]) await run("update_setting", { id, value: true });
 
@@ -184,4 +279,19 @@ test("windows of both kinds can be answered", async ({ page, run }) => {
   expect(await run("list_dialogs")).toMatchObject({ dialogs: [{ title: "Old", text: expect.stringContaining("Sure?"), buttons: ["OK"] }] });
   await run("answer_dialog", { fields: { Why: "because" }, button: "OK" });
   expect(await page.evaluate("globalThis.why")).toBe("because");
+});
+
+test("a consumable loses a charge and then one of its number, and undo gives it back", async ({ run }) => {
+  const { uuid: actorUuid } = await create(run, "Actor", { name: "Drinker", type: "character" });
+  const { uuid } = await create(run, "Item", {
+    name: "Tonic", type: "consumable", system: { quantity: 2, description: "<p>Removes a level of Fatigue.</p>", charges: { default: { value: 1, max: 1 } } },
+  }, actorUuid);
+  const quantity = async () => (await run("get_document", { uuid, paths: ["system.quantity"] })).data["system.quantity"];
+  const used = await run("use_item", { actorUuid, item: "tonic" });
+  expect(used).toMatchObject({ used: "Tonic", left: { quantity: 1 }, description: "Removes a level of Fatigue." });
+  expect(await quantity()).toBe(1);
+  await run("use_item", { actorUuid, item: "Tonic" });
+  await expect(run("use_item", { actorUuid, item: "Tonic" })).rejects.toThrow(/left|did not use up/);
+  await run("undo_last_change");
+  expect(await quantity()).toBe(1);
 });
