@@ -15,7 +15,7 @@ const RELEASES = "https://github.com/mbround18/foundryvtt-client-mcp/releases";
 
 const LABELS: Record<Status["state"], string> = {
   off: "Turned off.",
-  "no-tab": "Open your Foundry game in a tab, and allow its site below.",
+  "no-tab": "Log in to your Foundry game in a tab, and allow its site below.",
   login: "You are on Foundry's login page. Join the game there to connect.",
   reload: "Reload your Foundry tab to connect.",
   connecting: "Waiting for Claude. Is a Claude session running?",
