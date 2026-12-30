@@ -15,6 +15,9 @@ export type Response =
  * Sent by the browser, and passed on to other sessions.
  */
 export type Features = { type: "features"; features: Feature[]; version?: string };
+/** The list comes from the game page, where any module can run, so check it before use. */
+export const isFeatureList = (value: unknown): value is Feature[] =>
+  Array.isArray(value) && value.every((name) => typeof name === "string");
 /** The extension asks each tab for its features with this in place of a tool call. */
 export type FeaturesRequest = { type: "request"; id: string; tool: "list_features"; args: null };
 

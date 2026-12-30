@@ -165,3 +165,13 @@ test("tells the browser about the server, and passes on the user's wish to updat
   await vi.waitFor(() => expect(onInstallUpdate).toHaveBeenCalledWith("1.1.0"));
   expect(onListVersions).toHaveBeenCalledOnce();
 });
+
+test("ignores a feature list that is not a list of names, and keeps working", async () => {
+  const onFeatures = vi.fn();
+  const b = await bridge({ onFeatures });
+  const ws = await pair(b, (m, ws) => ws.send(JSON.stringify({ type: "response", id: m.id, ok: true, result: 1 })));
+  for (const features of [null, "dice", { a: 1 }, [1]]) ws.send(JSON.stringify({ type: "features", features, version: "1.0.0" }));
+  ws.send(JSON.stringify({ type: "features", features: ["dice"], version: 5 }));
+  expect(await b.call("foundry_status", {})).toBe(1);
+  expect(onFeatures).not.toHaveBeenCalled();
+});

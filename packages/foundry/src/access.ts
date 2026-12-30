@@ -26,6 +26,8 @@ export function canRead(env: FoundryEnv, doc: any): boolean {
 /** Resolve a UUID, answering the same for "missing" and "not allowed" so hidden documents stay hidden. */
 export async function readable(env: FoundryEnv, uuid: string): Promise<any> {
   const doc = await env.foundry.utils.fromUuid(uuid);
+  // A GM owns these too, but only the settings tools know which hold a secret and which may be changed.
+  if (doc?.documentName === "Setting") throw new Error("Use search_settings and update_setting for settings.");
   if (!doc || !canRead(env, doc)) throw new Error(`${uuid} does not exist, or this user cannot see it.`);
   return doc;
 }

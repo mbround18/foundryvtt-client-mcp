@@ -43,6 +43,13 @@ test("adds a player with a colour and a character, and takes it back", async ({ 
   await run("delete_document", { uuid: actor.uuid });
 });
 
+test("reaches settings only through the settings tools", async ({ page, run }) => {
+  const uuid = await page.evaluate("[...game.collections.get('Setting')][0].uuid");
+  expect(await page.evaluate(`fromUuid("${uuid}").then((s) => s.isOwner)`)).toBe(true);
+  await expect(run("get_document", { uuid })).rejects.toThrow("search_settings");
+  await expect(run("update_document", { uuid, changes: { value: "x" } })).rejects.toThrow("search_settings");
+});
+
 test("leaves passwords to the user", async ({ browser, page, run }) => {
   await page.addStyleTag({ content: ".tour-overlay, .tour { display: none !important }" }); // A new world starts one late.
   const { id, name } = await run("save_user", { name: `Secret ${unique()}`, role: "player" });

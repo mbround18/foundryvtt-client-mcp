@@ -3,6 +3,7 @@ import {
   CloseCode,
   DEFAULT_PORT,
   PROTOCOL_VERSION,
+  isFeatureList,
   type Features,
   type FeaturesRequest,
   type FromBrowser,
@@ -34,6 +35,16 @@ function setStatus(next: Status) {
   void browser.browserAction.setBadgeBackgroundColor({ color: update ? "#1565c0" : connected ? "#2e7d32" : "#b3261e" });
   void browser.browserAction.setBadgeText({ text: update ? "new" : connected ? "on" : next.state === "refused" ? "!" : "" });
   void browser.browserAction.setTitle({ title: update ? "Claude for Foundry VTT: a server update is available" : null });
+}
+
+/**
+ * Rebuild an answer from the parts it may have. Any script in the game page can write one, and the server
+ * takes other kinds of message from here, such as "install_update", as the user's own choice in the popup.
+ */
+function cleanAnswer(id: string, answer: Partial<Record<string, unknown>>): Response {
+  if (answer.type === "response" && answer.ok === true) return { type: "response", id, ok: true, result: answer.result };
+  const error = answer.type === "response" && typeof answer.error === "string" ? answer.error : "The Foundry tab gave an answer that could not be read.";
+  return { type: "response", id, ok: false, error };
 }
 
 const send = (message: FromBrowser) => {
@@ -98,15 +109,17 @@ browser.runtime.onConnect.addListener((port) => {
 
   const question: FeaturesRequest = { type: "request", id: `features-${tabId}`, tool: "list_features", args: null };
   port.onMessage.addListener((message) => {
-    const response = message as Response;
-    if (response.id === question.id) {
-      if (response.ok) featuresOf.set(port, response.result as Features["features"]);
+    const answer = (message ?? {}) as Partial<Record<string, unknown>>;
+    if (answer.id === question.id) {
+      if (answer.ok !== true || !isFeatureList(answer.result)) return;
+      featuresOf.set(port, answer.result);
       return announce();
     }
     // Only the tab that was asked may answer, and only once.
-    if (inFlight.get(response.id) !== port) return;
-    inFlight.delete(response.id);
-    send(response);
+    const id = answer.id as string;
+    if (inFlight.get(id) !== port) return;
+    inFlight.delete(id);
+    send(cleanAnswer(id, answer));
   });
   port.onDisconnect.addListener(() => forget(tabId, port));
   port.postMessage(question);
