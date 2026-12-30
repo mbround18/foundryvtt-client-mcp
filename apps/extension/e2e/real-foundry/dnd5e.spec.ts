@@ -223,3 +223,87 @@ test("the last potion leaves the sheet and still heals, and undo brings it back"
   expect(await hitPoints(run, uuid)).toBe(1);
   expect(await potions()).toBe(1);
 });
+
+/** Answers open choices with the first options that fit, the way someone would who leaves it all to Claude. */
+async function levelUp(run: Run, args: { actorUuid: string; class?: string; hitPoints?: string }, wanted: Record<string, string[]> = {}) {
+  const choices: Record<string, string[]> = {};
+  for (let tries = 0; tries < 6; tries++) {
+    const answer = await run("level_up", { ...args, choices });
+    if (answer.saved) return answer;
+    for (const { choice, choose, options, problem } of answer.needs) {
+      if (problem) throw new Error(`${choice}: ${problem}`);
+      const names = options.map((o: any) => o.uuid ?? o);
+      choices[choice] = wanted[choice] ?? names.slice(0, typeof choose === "number" ? choose : 1);
+    }
+  }
+  throw new Error("There were always more choices.");
+}
+
+const character = (run: Run, name: string, hp: object = {}) =>
+  run("create_document", {
+    documentName: "Actor",
+    data: { name, type: "character", system: { abilities: { str: { value: 16 }, dex: { value: 10 }, con: { value: 14 } }, attributes: { hp } } },
+  });
+
+test("a character takes a first class, levels, a subclass and a second class", async ({ page, run }) => {
+  test.setTimeout(180_000);
+  const { uuid: actorUuid } = await character(run, "Climber");
+  const sheet = () =>
+    page.evaluate(`(() => {
+      const actor = fromUuidSync("${actorUuid}");
+      return {
+        classes: Object.fromEntries(actor.items.filter(i => i.type === "class").map(i => [i.name, i.system.levels])),
+        subclasses: actor.items.filter(i => i.type === "subclass").map(i => i.name),
+        items: actor.items.size, level: actor.system.details.level, max: actor.system.attributes.hp.max,
+        str: actor.system.abilities.str.value, windows: foundry.applications.instances.values().filter(a => /advancement/i.test(a.constructor.name)).toArray().length,
+      };
+    })()`) as Promise<any>;
+
+  const open = await run("level_up", { actorUuid, class: "Fighter" });
+  expect(open).toMatchObject({ saved: false, class: "Fighter", newClass: true });
+  expect(open.needs.length).toBeGreaterThan(0);
+  expect(await sheet()).toMatchObject({ classes: {}, items: 0, level: 0, windows: 0 });
+
+  // The first level gives the whole hit die: 10 and 2 for Constitution.
+  const first = await levelUp(run, { actorUuid, class: "Fighter" });
+  expect(first).toMatchObject({ saved: true, newClass: true, classLevel: 1, characterLevel: 1, hitPoints: { after: { max: 12 } } });
+  expect(first.gained.map((i: any) => i.name)).toContain("Second Wind");
+
+  const second = await levelUp(run, { actorUuid });
+  expect(second).toMatchObject({ classLevel: 2, hitPoints: { after: { value: 20, max: 20 } } });
+  expect(second.gained.map((i: any) => i.name)).toEqual(expect.arrayContaining([expect.stringContaining("Action Surge")]));
+
+  const third = await levelUp(run, { actorUuid, hitPoints: "roll" }, { "Fighter: Subclass": ["Champion"] });
+  expect(third.hitPoints.after.max).toBeGreaterThanOrEqual(23);
+  expect(third.hitPoints.after.max).toBeLessThanOrEqual(32);
+  expect(await sheet()).toMatchObject({ classes: { Fighter: 3 }, subclasses: ["Champion"], level: 3, windows: 0 });
+
+  const asi = "Fighter: Ability Score Improvement";
+  await levelUp(run, { actorUuid }, { [asi]: ["Strength", "Strength"] });
+  const before = await sheet();
+  expect(before).toMatchObject({ classes: { Fighter: 4 }, str: 18 });
+
+  const multi = await levelUp(run, { actorUuid, class: "Rogue" });
+  expect(multi).toMatchObject({ newClass: true, classLevel: 1, characterLevel: 5 });
+  expect(String(multi.notes)).toMatch(/Rogue.*Dexterity.*13/);
+  expect(await sheet()).toMatchObject({ classes: { Fighter: 4, Rogue: 1 }, level: 5, windows: 0 });
+
+  // Undo takes the class away, along with all that came with it.
+  await run("undo_last_change");
+  expect(await sheet()).toEqual(before);
+});
+
+test("a level raises a hit point maximum typed in by hand, and undo lowers it", async ({ page, run }) => {
+  test.setTimeout(120_000);
+  const { uuid: actorUuid } = await character(run, "Typed", { value: 12, max: 12 });
+  await levelUp(run, { actorUuid, class: "Wizard" });
+  const hp = () => page.evaluate(`(({ value, max }) => ({ value, max }))(fromUuidSync("${actorUuid}").system.attributes.hp)`) as Promise<any>;
+  const before = await hp();
+  const result = await levelUp(run, { actorUuid });
+  // Average of a d6 is 4, and 2 for Constitution.
+  expect(await hp()).toEqual({ value: before.value + 6, max: before.max + 6 });
+  expect(String(result.notes)).toMatch(/by hand/);
+  expect(String(result.notes)).toMatch(/spells/);
+  await run("undo_last_change");
+  expect(await hp()).toEqual(before);
+});

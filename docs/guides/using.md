@@ -47,6 +47,16 @@ To reroll with a benny, click the reroll button on the chat card.
 - *"Make a Stealth check against DC 15."*
 - *"Roll my death save."*
 
+In D&D, Claude can also take levels for you, in one class or several:
+
+- *"Level up my fighter. Ask me about anything I have to choose."*
+- *"Take my first level of rogue."*
+- *"Make me a level 1 wizard, and pick what suits a scholar."*
+
+You get the average hit points unless you ask to roll. Nothing is saved until every choice is made, and *"undo that"* takes the
+level back. Choose new spells afterwards, and swap earlier picks on the sheet. Claude tells you if your ability scores are too low
+for a second class, but the game allows it.
+
 You can apply damage only to creatures you own, so as a player, leave that to the GM. The game counts resistances and temporary
 hit points. A few things are left to you:
 

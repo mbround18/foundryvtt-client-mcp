@@ -45,6 +45,7 @@ export type Feature =
   | "d20-rules"
   | "savage-worlds"
   | "use-items"
+  | "level-up"
   | "game-master"
   | "create-scenes"
   | "place-tokens"
@@ -170,7 +171,7 @@ export const tools = {
   },
   add_from_compendium: {
     description:
-      "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character. A spell goes under the class or spellcasting entry it fits; if that isn't clear, the answer lists the choices, so there is no need to look beforehand.",
+      "Copy items from compendiums (or the world's item list) onto an actor. The normal way to build a character. A spell goes under the class or spellcasting entry it fits; if that isn't clear, the answer lists the choices, so there is no need to look beforehand. In D&D 5e, take a class with level_up instead, which also gives what its level brings.",
     input: z.object({ actorUuid: uuid, sourceUuids: z.array(uuid).min(1).max(50) }),
     annotations: add,
   },
@@ -319,6 +320,28 @@ export const tools = {
     }),
     annotations: overwrite,
     feature: "use-items",
+  },
+  level_up: {
+    description:
+      "D&D 5e only: raise a character by one level, in a class they have or a new one, be it their first or a multiclass. Gives hit points, features, proficiencies and spell slots by the game's own rules. Call it straight away with what you know: if something has to be chosen, such as a subclass, nothing changes and the answer lists every open choice with its options. Then call again with `choices`. Choose only what the user left to you, and ask them about the rest.",
+    input: z.object({
+      actorUuid: uuid,
+      class: z
+        .string()
+        .optional()
+        .describe('Name of a class on the sheet, or of a new one to take, or its compendium UUID. Leave out for a character with one class'),
+      hitPoints: z
+        .enum(["average", "roll"])
+        .optional()
+        .describe('Defaults to the average. "roll" is visible to the table. A character\'s very first level always gives the maximum'),
+      choices: z
+        .record(z.string(), z.array(z.string()))
+        .default({})
+        .describe('By the names the answer gave, e.g. {"Fighter: Subclass": ["Champion"], "Fighter: Ability Score Improvement": ["Strength", "Strength"]}. Options go by name or UUID'),
+    }),
+    annotations: overwrite,
+    feature: "level-up",
+    timeoutMs: 60_000,
   },
   apply_spell_effect: {
     description:

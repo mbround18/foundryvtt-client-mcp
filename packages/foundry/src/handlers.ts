@@ -9,6 +9,7 @@ import type { FoundryEnv } from "./env.ts";
 import { fileHandlers } from "./files.ts";
 import { hotbarHandlers } from "./hotbar.ts";
 import { itemHandlers } from "./items.ts";
+import { levelHandlers } from "./level-up.ts";
 import { mapImportHandlers } from "./map-import.ts";
 import { moduleHandlers } from "./modules.ts";
 import { fileSpell, spellEntry } from "./pf2e.ts";
@@ -62,6 +63,7 @@ export function createHandlers(env: FoundryEnv, history: History): ToolHandlers 
     ...swadeHandlers(env, undo),
     ...d20Handlers(env, undo),
     ...itemHandlers(env, undo),
+    ...levelHandlers(env, undo),
     ...combatHandlers(env, undo),
     ...mapImportHandlers(env, undo),
     ...settingsHandlers(env, undo),
